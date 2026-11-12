@@ -116,7 +116,7 @@ struct PreferencesView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Text("Summary runs after the transcript on a local OpenAI-compatible server — LM Studio (localhost:1234/v1) or Ollama (localhost:11434/v1) — and is skipped when it isn't running.")
+                Text("Summary runs after the transcript with LM Studio's local server (localhost:1234/v1) — other OpenAI-compatible servers may work — and is skipped when it isn't running.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("General") {

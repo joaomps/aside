@@ -20,7 +20,10 @@ public struct ObsidianExporter: Sendable {
 
     /// `obsidian://open?path=…` opens the note in whichever vault holds it.
     public static func openURL(for note: URL) -> URL {
-        URL(string: "obsidian://open?path=" + note.path.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!
+        var c = URLComponents()
+        c.scheme = "obsidian"; c.host = "open"
+        c.queryItems = [URLQueryItem(name: "path", value: note.path)]
+        return c.url!
     }
 
     /// Writes/updates the note and returns its URL.
@@ -164,7 +167,9 @@ public struct ObsidianExporter: Sendable {
             check(vault(containing: c) == nil, "no vault")
             try FileManager.default.createDirectory(at: tmp.appendingPathComponent(".obsidian"), withIntermediateDirectories: true)
             check(vault(containing: c)?.path == tmp.standardizedFileURL.path, "vault found")
-            check(openURL(for: URL(fileURLWithPath: "/v/a b.md")).absoluteString == "obsidian://open?path=%2Fv%2Fa%20b%2Emd", "open url")
+            let note = URL(fileURLWithPath: "/v/Reunião a&b.md"), u = openURL(for: note)
+            check(u.absoluteString.allSatisfy(\.isASCII)
+                  && URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == note.path, "open url")
         } catch {
             fatalError("ObsidianExporter selfCheck threw: \(error)")
         }
