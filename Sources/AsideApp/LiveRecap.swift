@@ -23,9 +23,10 @@ final class PCMQueue: @unchecked Sendable {
     }
 }
 
-/// Live recap (Stage 7): a low-latency streaming ASR over the system track. Diarization
-/// stays OFF the live path (offline pass at stop). Off the hot path — feed() is cheap and
-/// nonisolated; a pump task drains the queue and runs the model.
+/// Live recap (Stage 7): a low-latency streaming ASR over the system track, plus streaming
+/// Sortformer (4 speakers, ~1 s latency) for a live "who's talking" label. The transcript's
+/// speaker labels still come from the offline pass at stop. Off the hot path — the tap only
+/// enqueues; a pump task drains the queue and runs the models.
 @MainActor
 final class LiveRecap {
     let queue = PCMQueue()                  // tap's onPCM enqueues here (Sendable)
@@ -33,6 +34,14 @@ final class LiveRecap {
 
     private var manager: (any StreamingAsrManager)?
     private var pumpTask: Task<Void, Never>?
+    private var speaker: Int?               // Sortformer index of the latest active speaker
+    private var lastText = ""
+
+    /// "Speaker 2 · …tail" — the bar shows the last 72 chars, so keep the label inside them.
+    private func emit() {
+        guard !lastText.isEmpty else { return }
+        onText?((speaker.map { "Speaker \($0 + 1) · " } ?? "") + lastText.suffix(60))
+    }
 
     func start() {
         guard manager == nil else { return }
@@ -46,15 +55,40 @@ final class LiveRecap {
             do { try await mgr.loadModels() }
             catch { DebugLog.log("recap: model load failed \(error)"); return }
             await mgr.setPartialTranscriptCallback { text in
-                Task { @MainActor in self?.onText?(text) }
+                Task { @MainActor in self?.lastText = text; self?.emit() }
             }
-            DebugLog.log("recap: streaming started")
+            let diar = await Self.loadSortformer()
+            let converter = AudioConverter()
+            DebugLog.log("recap: streaming started (speakers: \(diar != nil))")
             while !Task.isCancelled {
                 let buffers = queue.drainAll()
-                for b in buffers { try? await mgr.appendAudio(b) }
+                for b in buffers {
+                    try? await mgr.appendAudio(b)
+                    if let diar, let samples = try? converter.resampleBuffer(b),
+                       let u = try? diar.process(samples: samples, sourceSampleRate: 16_000),
+                       let latest = (u.finalizedSegments + u.tentativeSegments).max(by: { $0.endFrame < $1.endFrame }) {
+                        await MainActor.run {
+                            guard let self, self.speaker != latest.speakerIndex else { return }
+                            self.speaker = latest.speakerIndex
+                            self.emit()
+                        }
+                    }
+                }
                 if !buffers.isEmpty { try? await mgr.processBufferedAudio() }
                 try? await Task.sleep(nanoseconds: 300_000_000)
             }
+        }
+    }
+
+    /// Optional: on failure the recap keeps working without the speaker label.
+    private nonisolated static func loadSortformer() async -> SortformerDiarizer? {
+        do {
+            let d = SortformerDiarizer(config: .balancedV2_1)  // best AMI quality at ~1 s latency
+            d.initialize(models: try await SortformerModels.loadFromHuggingFace(config: .balancedV2_1))
+            return d
+        } catch {
+            DebugLog.log("recap: sortformer load failed \(error)")
+            return nil
         }
     }
 
@@ -67,6 +101,7 @@ final class LiveRecap {
         _ = queue.drainAll()
         let mgr = manager
         manager = nil
+        speaker = nil; lastText = ""
         DebugLog.log("recap: stopped")
         return Task { await mgr?.cleanup() }
     }

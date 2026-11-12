@@ -23,8 +23,8 @@ func rms(_ url: URL) -> (rms: Float, seconds: Double)? {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2, ["record", "check", "transcribe", "retranscribe", "voices"].contains(args[1]) else {
-    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>...>")
+guard args.count >= 2, ["record", "check", "transcribe", "retranscribe", "voices", "translate"].contains(args[1]) else {
+    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>... | translate <sessionFolder> <src> <dst>>")
     exit(2)
 }
 
@@ -52,6 +52,20 @@ if args[1] == "retranscribe" {
     } catch {
         print("❌ pipeline failed: \(error)"); exit(1)
     }
+    exit(0)
+}
+
+// `translate` — Canary speech translation of a session folder; prints only, writes nothing.
+if args[1] == "translate", args.count > 4 {
+    let dir = URL(fileURLWithPath: (args[2] as NSString).expandingTildeInPath, isDirectory: true)
+    let md = try String(contentsOf: dir.appendingPathComponent("transcript.md"), encoding: .utf8)
+    let t0 = Date()
+    let segs = try await SessionTranslator.translate(transcript: md, micURL: dir.appendingPathComponent("mic.caf"),
+                                                     systemURL: dir.appendingPathComponent("system.caf"),
+                                                     source: args[3], target: args[4])
+    print(TranscriptMerger.render(title: "\(dir.lastPathComponent) (\(args[3]) → \(args[4]))", startedAt: Date(),
+                                  segments: segs, keyMoments: []))
+    print("— \(Int(Date().timeIntervalSince(t0)))s")
     exit(0)
 }
 
@@ -129,6 +143,7 @@ if args[1] == "check" {
     DictationFormatter.selfCheck()
     VocabularyBooster.selfCheck()
     try SpeakerLibrary.selfCheck()
+    SessionTranslator.selfCheck()
     try TrackStitcher.selfCheck()
     try LegacyMigration.selfCheck()
     let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("aside-store-check")
@@ -148,7 +163,7 @@ if args[1] == "check" {
     let renamed = try store.renameSpeaker("Speaker 1", to: "Ana", in: session, library: lib)
     precondition(renamed.speakers == ["You", "Ana"], "rename: roster")
     precondition(lib.names(for: ["S1": [1, 0, 0]]) == ["S1": "Ana"], "rename: voice learned")
-    print("✅ TranscriptMerger + DictationFormatter + VocabularyBooster + SpeakerLibrary + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
+    print("✅ TranscriptMerger + DictationFormatter + VocabularyBooster + SpeakerLibrary + SessionTranslator + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
     exit(0)
 }
 
