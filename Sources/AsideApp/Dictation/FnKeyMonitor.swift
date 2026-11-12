@@ -1,5 +1,5 @@
 import AppKit
-import TraceCore
+import AsideCore
 
 /// Watches the physical Fn/🌐 key (keyCode 63) via NSEvent flagsChanged monitors.
 /// The global monitor needs the same Accessibility grant the paste path already

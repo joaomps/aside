@@ -5,13 +5,13 @@ import SwiftUI
 /// Preferences live in a normal key window, so SwiftUI + the KeyboardShortcuts.Recorder
 /// rebind UI work without the non-key-panel caveats.
 struct PreferencesView: View {
-    @AppStorage("tc.transcriptEngine") private var engine = "fast"
-    @AppStorage("tc.modelVersion") private var model = "v3"
-    @AppStorage("tc.showBarWhileRecording") private var showBar = true
-    @AppStorage("tc.fnDictation") private var fnDictation = true
-    @AppStorage("tc.dictationSounds") private var dictationSounds = true
-    @AppStorage("tc.aiPolish") private var aiPolish = false
-    @AppStorage("tc.dictionary") private var dictionary = ""
+    @AppStorage("aside.transcriptEngine") private var engine = "fast"
+    @AppStorage("aside.modelVersion") private var model = "v3"
+    @AppStorage("aside.showBarWhileRecording") private var showBar = true
+    @AppStorage("aside.fnDictation") private var fnDictation = true
+    @AppStorage("aside.dictationSounds") private var dictationSounds = true
+    @AppStorage("aside.aiPolish") private var aiPolish = false
+    @AppStorage("aside.dictionary") private var dictionary = ""
 
     var body: some View {
         Form {
@@ -72,7 +72,7 @@ final class PreferencesWindowController {
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            w.title = "Trace Preferences"
+            w.title = "Aside Preferences"
             // The grouped Form is List-backed and reports ideal size 0 pre-layout; with the
             // default sizingOptions the hosting view collapses the window to 0×0 (invisible
             // here, crashes elsewhere). Never let SwiftUI drive the window frame.

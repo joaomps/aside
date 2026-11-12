@@ -1,6 +1,6 @@
 import AppKit
 import KeyboardShortcuts
-import TraceCore
+import AsideCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         KeyboardShortcuts.onKeyDown(for: .summonOverlay) { [weak self] in self?.overlay.toggleVisibility() }
 
         installDictation()
-        DebugLog.log("launch: TraceClone ready")
+        DebugLog.log("launch: Aside ready")
     }
 
     // MARK: dictation (Wispr Flow mode)
@@ -66,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static var fnDictationEnabled: Bool {
-        UserDefaults.standard.object(forKey: "tc.fnDictation") as? Bool ?? true
+        UserDefaults.standard.object(forKey: "aside.fnDictation") as? Bool ?? true
     }
 
     private func updateFnMonitor() {
@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func handleStateChange() {
         statusItem.refreshIcon()
-        let showBar = UserDefaults.standard.object(forKey: "tc.showBarWhileRecording") as? Bool ?? true
+        let showBar = UserDefaults.standard.object(forKey: "aside.showBarWhileRecording") as? Bool ?? true
         switch coordinator.state {
         case .recording, .processing: if showBar { overlay.showRecording() }
         case .idle: overlay.hide()

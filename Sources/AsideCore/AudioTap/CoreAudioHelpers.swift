@@ -21,7 +21,7 @@ extension AudioObjectID {
             AudioObjectGetPropertyData(self, &address, 0, nil, &size, $0)
         }
         guard status == noErr else {
-            throw TraceError("AudioObjectGetPropertyData(\(selector)) failed: \(status)")
+            throw AsideError("AudioObjectGetPropertyData(\(selector)) failed: \(status)")
         }
         return value
     }
@@ -37,7 +37,7 @@ extension AudioObjectID {
             AudioObjectGetPropertyData(self, &address, 0, nil, &size, $0)
         }
         guard status == noErr, let value else {
-            throw TraceError("AudioObjectGetPropertyData(\(selector)) string failed: \(status)")
+            throw AsideError("AudioObjectGetPropertyData(\(selector)) string failed: \(status)")
         }
         return value as String
     }
@@ -45,7 +45,7 @@ extension AudioObjectID {
     static func readDefaultSystemOutputDevice() throws -> AudioObjectID {
         let id: AudioObjectID = try AudioObjectID.system.read(
             kAudioHardwarePropertyDefaultSystemOutputDevice, defaultValue: AudioObjectID.unknown)
-        guard id.isValid else { throw TraceError("no default system output device") }
+        guard id.isValid else { throw AsideError("no default system output device") }
         return id
     }
 

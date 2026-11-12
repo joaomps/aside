@@ -46,7 +46,7 @@ public enum TrackStitcher {
                                          sampleRate: firstFmt.sampleRate,
                                          channels: firstFmt.channelCount,
                                          interleaved: false) else {
-            throw TraceError("stitch: bad target format")
+            throw AsideError("stitch: bad target format")
         }
         let out = try AVAudioFile(forWriting: output, settings: target.settings,
                                   commonFormat: .pcmFormatFloat32, interleaved: false)
@@ -80,7 +80,7 @@ public enum TrackStitcher {
         let inFile = try AVAudioFile(forReading: url)
         let inFmt = inFile.processingFormat
         guard let conv = AVAudioConverter(from: inFmt, to: target) else {
-            throw TraceError("stitch: no converter \(inFmt) -> \(target)")
+            throw AsideError("stitch: no converter \(inFmt) -> \(target)")
         }
         let inCap: AVAudioFrameCount = 8192
         let outCap = AVAudioFrameCount(Double(inCap) * target.sampleRate / inFmt.sampleRate) + 1024

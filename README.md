@@ -1,4 +1,4 @@
-# TraceClone
+# Aside
 
 **On-device voice OS for your Mac** — a [Wispr Flow](https://wisprflow.ai) clone plus a
 [Trace](https://traceapp.info)-style meeting transcriber, in one menu-bar app. Everything
@@ -8,7 +8,7 @@ runs locally: no audio, text, or telemetry ever leaves the machine.
   text is pasted at your cursor. Quick-tap Fn for hands-free. Live waveform pill at the
   bottom of the screen, personal dictionary, dictation history, optional on-device AI
   polish (Apple Intelligence).
-- **Meeting transcriber (Trace mode)** — captures your mic *and* system audio (Zoom, Meet,
+- **Meeting transcriber (Meeting mode)** — captures your mic *and* system audio (Zoom, Meet,
   anything), transcribes + diarizes on-device, writes a timestamped markdown transcript
   with inline ⌘K key moments, shows a live recap bar while recording.
 
@@ -47,8 +47,8 @@ runs locally: no audio, text, or telemetry ever leaves the machine.
 ```bash
 git clone https://github.com/<you>/trace-clone.git
 cd trace-clone
-scripts/build-app.sh          # swift build + wraps build/TraceClone.app (ad-hoc signed)
-open build/TraceClone.app     # menu-bar waveform icon appears; no Dock icon
+scripts/build-app.sh          # swift build + wraps build/Aside.app (ad-hoc signed)
+open build/Aside.app     # menu-bar waveform icon appears; no Dock icon
 ```
 
 **One-time setup (2 minutes)**
@@ -56,7 +56,7 @@ open build/TraceClone.app     # menu-bar waveform icon appears; no Dock icon
 1. **Microphone** — prompted on first record/dictation. Accept.
 2. **Accessibility** — prompted at launch. Needed to watch the Fn key globally and to
    synthesize the ⌘V that inserts dictated text. *System Settings ▸ Privacy & Security ▸
-   Accessibility → enable TraceClone.*
+   Accessibility → enable Aside.*
 3. **System Audio Recording** — prompted on first meeting recording only (per Apple: this
    "never records the screen").
 4. **Free the 🌐 key** — System Settings ▸ Keyboard ▸ *"Press 🌐 key"* → **Do Nothing**
@@ -67,7 +67,7 @@ First dictation/transcription downloads the speech models from HuggingFace
 (Parakeet ~500 MB; Whisper ~1 GB if you pick "Best"), then everything is offline.
 
 > ⚠️ Rebuilding re-signs the app ad-hoc, which **invalidates TCC grants**. After a rebuild:
-> `tccutil reset Microphone com.nox.traceclone` and re-toggle Accessibility.
+> `tccutil reset Microphone com.nox.aside` and re-toggle Accessibility.
 
 ---
 
@@ -85,9 +85,9 @@ First dictation/transcription downloads the speech models from HuggingFace
 | Recent dictations | Menu bar ▸ Recent Dictations → click to copy |
 | Transcripts | Menu bar ▸ Recent Sessions → Open / Copy / Reveal |
 
-Sessions land in `~/Library/Application Support/TraceClone/Sessions/<stamp>_<title>/`
+Sessions land in `~/Library/Application Support/Aside/Sessions/<stamp>_<title>/`
 (`mic.caf`, `system.caf`, `transcript.md`, `meta.json`). Dictation history:
-`~/Library/Application Support/TraceClone/dictations.json`.
+`~/Library/Application Support/Aside/dictations.json`.
 
 ---
 
@@ -111,7 +111,7 @@ flowchart TB
         HIST["DictationHistory<br/>dictations.json"]
     end
 
-    subgraph meeting["Trace mode (meetings)"]
+    subgraph meeting["Meeting mode (meetings)"]
         RC["RecordingCoordinator<br/>session spine"]
         TAP["ProcessTapCapturer<br/>system audio (Core Audio tap)"]
         LR["LiveRecap<br/>streaming Parakeet EOU"]
@@ -119,7 +119,7 @@ flowchart TB
         PIPE["TranscriptionPipeline<br/>ASR + diarization → markdown"]
     end
 
-    subgraph engines["Shared on-device engines (TraceCore)"]
+    subgraph engines["Shared on-device engines (AsideCore)"]
         MIC["MicCapturer<br/>AVAudioEngine"]
         ASR["ASREngine — Parakeet TDT<br/>(FluidAudio, CoreML/ANE)"]
         WHI["WhisperEngine — large-v3-turbo<br/>(WhisperKit, CoreML/ANE)"]
@@ -188,7 +188,7 @@ sequenceDiagram
     DC->>ASR: transcribe(file) — Parakeet or Whisper per pref
     ASR-->>DC: [TranscriptSegment]
     DC->>FMT: format(text, dictionary rules)
-    opt tc.aiPolish on + Apple Intelligence available
+    opt aside.aiPolish on + Apple Intelligence available
         DC->>HUD: "Polishing…"
         DC->>POL: polish(text) — on-device LLM rewrite
     end
@@ -221,9 +221,9 @@ so no spoken audio is ever lost to the disambiguation window.
 ### Text insertion without stealing focus
 
 Typing text into "whatever app is focused" is the trick that makes Flow feel magic.
-TraceClone's approach:
+Aside's approach:
 
-1. The HUD pill is a `NSPanel` with `.nonactivatingPanel` — TraceClone itself is an
+1. The HUD pill is a `NSPanel` with `.nonactivatingPanel` — Aside itself is an
    `LSUIElement` agent that is **never the active app**, so the user's cursor never
    moves.
 2. `TextInserter` snapshots the pasteboard (every item, every representation), writes
@@ -292,7 +292,7 @@ flowchart TB
     F3 --> OUT["<i>“Send it Wednesday and tell John we're on track.”</i>"]
 ```
 
-`DictationFormatter` is pure logic living in `TraceCore` with a `selfCheck()` asserting
+`DictationFormatter` is pure logic living in `AsideCore` with a `selfCheck()` asserting
 the tricky cases (filler at sentence start, `umbrella` survives, orphaned commas, rule
 parsing) — run via `swift run SmokeTest check`.
 
@@ -309,7 +309,7 @@ overflows all degrade to the unpolished text; dictation never fails because of t
 trace-clone/
 ├── Package.swift                  # SPM: FluidAudio 0.15.3, WhisperKit 1.0, KeyboardShortcuts 3
 ├── Sources/
-│   ├── TraceCore/                 # library — no AppKit UI, reusable & testable
+│   ├── AsideCore/                 # library — no AppKit UI, reusable & testable
 │   │   ├── AudioTap/
 │   │   │   ├── ProcessTapCapturer.swift   # system audio: process tap + aggregate device
 │   │   │   ├── MicCapturer.swift          # AVAudioEngine input → .caf (+ RMS level cb)
@@ -324,7 +324,7 @@ trace-clone/
 │   │   │   ├── TranscriptMerger.swift     # pure logic + selfCheck
 │   │   │   └── DictationFormatter.swift   # pure logic + selfCheck
 │   │   └── Model/                         # Session, SessionStore
-│   ├── TraceCloneApp/             # the menu-bar app
+│   ├── AsideApp/             # the menu-bar app
 │   │   ├── AppDelegate.swift              # wiring
 │   │   ├── RecordingCoordinator.swift     # meeting session spine
 │   │   ├── OverlayController.swift        # meeting bar + ⌘K note field
@@ -345,9 +345,9 @@ trace-clone/
 └── docs/superpowers/specs/        # design docs
 ```
 
-Preference keys (all under `defaults read com.nox.traceclone`): `tc.transcriptEngine`
-(fast/best), `tc.modelVersion` (v3/v2), `tc.fnDictation`, `tc.dictationSounds`,
-`tc.aiPolish`, `tc.dictionary`, `tc.showBarWhileRecording`.
+Preference keys (all under `defaults read com.nox.aside`): `aside.transcriptEngine`
+(fast/best), `aside.modelVersion` (v3/v2), `aside.fnDictation`, `aside.dictationSounds`,
+`aside.aiPolish`, `aside.dictionary`, `aside.showBarWhileRecording`.
 
 ---
 
@@ -394,7 +394,7 @@ swift run SmokeTest check                       # pure logic: merger + store + f
 swift run SmokeTest transcribe /tmp/test.aiff   # ASR end-to-end (add --whisper for the Best engine)
 say -o /tmp/test.aiff "this is a test"          # make a known-good input
 
-tail -f /tmp/traceclone.log                     # tagged diagnostic log
+tail -f /tmp/aside.log                     # tagged diagnostic log
 ```
 
 Log grep prefixes: `dictation:` `polish:` `mic:` `tap:` `asr:` `diarize:` `keymoment:`

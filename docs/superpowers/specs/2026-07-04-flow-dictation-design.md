@@ -1,6 +1,6 @@
 # Flow dictation mode (Wispr Flow clone) — design + plan
 
-Goal: make TraceClone behave like Wispr Flow (wisprflow.ai): system-wide push-to-talk
+Goal: make Aside behave like Wispr Flow (wisprflow.ai): system-wide push-to-talk
 dictation that types polished text into any app. Fully on-device, reusing the existing
 capture + ASR stack. Meeting recorder stays as-is.
 
@@ -20,24 +20,24 @@ Hotkey (FnKeyMonitor or KeyboardShortcuts `.dictate`) → DictationController
 → DictationHistory + HUD flash.
 
 ## Components
-- `TraceCore/Transcription/DictationFormatter.swift` — pure text cleanup: strip fillers
+- `AsideCore/Transcription/DictationFormatter.swift` — pure text cleanup: strip fillers
   (um/uh/erm/hmm…), collapse whitespace, fix space-before-punctuation, apply dictionary
   rules (`misheard -> Replacement`, or a bare word to force casing), capitalize first
   letter. `selfCheck()` wired into `SmokeTest check`.
-- `TraceCloneApp/Dictation/FnKeyMonitor.swift` — NSEvent global+local `.flagsChanged`
+- `AsideApp/Dictation/FnKeyMonitor.swift` — NSEvent global+local `.flagsChanged`
   monitors, keyCode 63. Hold vs tap decided by DictationController (0.35 s threshold).
-- `TraceCloneApp/Dictation/TextInserter.swift` — snapshot pasteboard → set text →
+- `AsideApp/Dictation/TextInserter.swift` — snapshot pasteboard → set text →
   CGEvent ⌘V (`.cghidEventTap`) → restore pasteboard after 0.6 s. Needs Accessibility
   (prompted at launch); untrusted fallback = leave text on clipboard + flash notice.
-- `TraceCloneApp/Dictation/DictationController.swift` — state machine
+- `AsideApp/Dictation/DictationController.swift` — state machine
   idle → listening(handsFree) → transcribing → idle. Owns its own MicCapturer, caches
   engine per pref, preloads Parakeet at launch, ignores captures < 0.4 s.
-- `TraceCloneApp/Dictation/DictationHUD.swift` — Wispr-style pill (280×38, bottom
+- `AsideApp/Dictation/DictationHUD.swift` — Wispr-style pill (280×38, bottom
   center, same nonactivating panel recipe as the note bar): waveform bars from mic RMS,
   status text while transcribing/downloading, 1 s result flash. Lifts above the meeting
   bar when both are visible.
-- `TraceCloneApp/Dictation/DictationHistory.swift` — last 50 entries in
-  `~/Library/Application Support/TraceClone/dictations.json`; surfaced in the menu bar
+- `AsideApp/Dictation/DictationHistory.swift` — last 50 entries in
+  `~/Library/Application Support/Aside/dictations.json`; surfaced in the menu bar
   ("Recent Dictations" → click copies).
 
 ## Edits
@@ -64,4 +64,4 @@ Hotkey (FnKeyMonitor or KeyboardShortcuts `.dictate`) → DictationController
 - `swift run SmokeTest check` (formatter self-check).
 - `swift build` + `scripts/build-app.sh`; manual: hold Fn in another app, speak, release,
   text appears; tap-tap hands-free; dictionary rule applies; clipboard restored.
-  Grep `/tmp/traceclone.log` for `dictation:`.
+  Grep `/tmp/aside.log` for `dictation:`.

@@ -32,7 +32,7 @@ public actor ASREngine: SpeechTranscriber {
 
     public func transcribe(fileURL: URL, defaultSpeaker: String) async throws -> [TranscriptSegment] {
         try await ensureLoaded()
-        guard let manager else { throw TraceError("ASR not loaded") }
+        guard let manager else { throw AsideError("ASR not loaded") }
         var state = try TdtDecoderState()
         let result = try await manager.transcribe(fileURL, decoderState: &state, language: nil)
         DebugLog.log("asr: \(fileURL.lastPathComponent) \(result.text.count) chars / \(result.tokenTimings?.count ?? 0) tokens")

@@ -25,7 +25,7 @@ public actor DiarizationEngine {
     /// Diarize a finished recording. The URL overload resamples to 16 kHz mono internally.
     public func diarize(fileURL: URL) async throws -> [SpeakerSpan] {
         try await ensureLoaded()
-        guard let manager else { throw TraceError("diarizer not loaded") }
+        guard let manager else { throw AsideError("diarizer not loaded") }
         let result = try await manager.process(fileURL)
         let spans = result.segments.map {
             SpeakerSpan(rawSpeakerId: $0.speakerId,

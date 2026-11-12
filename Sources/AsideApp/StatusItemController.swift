@@ -1,5 +1,5 @@
 import AppKit
-import TraceCore
+import AsideCore
 
 /// Menu-bar item: record controls + a "Recent Sessions" list (Copy / Reveal / Open),
 /// Preferences, Quit. Menu rebuilt on open so it reflects live state + new sessions.
@@ -14,7 +14,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     var onAddKeyMoment: (() -> Void)?
 
     func install() {
-        item.button?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Trace")
+        item.button?.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: "Aside")
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -24,7 +24,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     func refreshIcon() {
         let recording = coordinator?.isRecording == true
         let name = recording ? "waveform.circle.fill" : "waveform"
-        item.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Trace")
+        item.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "Aside")
         item.button?.contentTintColor = recording ? .systemRed : nil
     }
 
@@ -79,7 +79,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         addItem(menu, "Preferences…", #selector(prefs), key: ",")
-        addItem(menu, "Quit Trace", #selector(quit), key: "q")
+        addItem(menu, "Quit Aside", #selector(quit), key: "q")
     }
 
     private func sessionItem(_ s: Session) -> NSMenuItem {

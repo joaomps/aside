@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>TraceClone</string>
+    <string>Aside</string>
     <key>CFBundleDisplayName</key>
-    <string>Trace</string>
+    <string>Aside</string>
     <key>CFBundleIdentifier</key>
-    <string>com.nox.traceclone</string>
+    <string>com.nox.aside</string>
     <key>CFBundleExecutable</key>
-    <string>TraceClone</string>
+    <string>Aside</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleIconFile</key>
@@ -26,8 +26,8 @@
     <!-- TCC prompts. NSAudioCaptureUsageDescription is required for the Core Audio
          process tap (system audio) and is NOT in Xcode's dropdown — set here by hand. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>Trace records your microphone so your side of the conversation is transcribed on-device.</string>
+    <string>Aside records your microphone so your side of the conversation is transcribed on-device.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>Trace captures system audio so the other side of your meeting is transcribed on-device. It never records your screen.</string>
+    <string>Aside captures system audio so the other side of your meeting is transcribed on-device. It never records your screen.</string>
 </dict>
 </plist>

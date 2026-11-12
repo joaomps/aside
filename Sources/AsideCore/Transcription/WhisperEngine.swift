@@ -22,7 +22,7 @@ public actor WhisperEngine: SpeechTranscriber {
 
     public func transcribe(fileURL: URL, defaultSpeaker: String) async throws -> [TranscriptSegment] {
         try await ensureLoaded()
-        guard let pipe else { throw TraceError("WhisperKit not loaded") }
+        guard let pipe else { throw AsideError("WhisperKit not loaded") }
         let results = try await pipe.transcribe(audioPath: fileURL.path)
         let segments = results.flatMap { $0.segments }
         DebugLog.log("asr(whisper): \(fileURL.lastPathComponent) \(segments.count) segments")

@@ -1,6 +1,6 @@
 import Foundation
 import FoundationModels
-import TraceCore
+import AsideCore
 
 /// Optional "AI polish" pass — the on-device equivalent of Wispr Flow's AI edits.
 /// Uses Apple's foundation model (macOS 26 / Apple Intelligence) to rewrite dictated

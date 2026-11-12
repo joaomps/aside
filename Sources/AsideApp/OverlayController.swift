@@ -1,5 +1,5 @@
 import AppKit
-import TraceCore
+import AsideCore
 
 /// Bottom-center floating bar that shows over any app (incl. fullscreen Zoom), never steals
 /// focus — except while the ⌘K note field is active. Pure AppKit to avoid the
@@ -196,7 +196,7 @@ final class OverlayBarView: NSView {
             dot.isHidden = true
             statusLabel.isHidden = false
             noteField.isHidden = true
-            statusLabel.stringValue = "Trace — ⌥⌘R to record"
+            statusLabel.stringValue = "Aside — ⌥⌘R to record"
         case .recording:
             dot.isHidden = false
             statusLabel.isHidden = false

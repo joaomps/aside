@@ -1,18 +1,18 @@
 import Foundation
 
 /// Lightweight error with a readable message (mirrors AudioCap's `String: LocalizedError`).
-public struct TraceError: Error, CustomStringConvertible, LocalizedError {
+public struct AsideError: Error, CustomStringConvertible, LocalizedError {
     public let message: String
     public init(_ message: String) { self.message = message }
     public var description: String { message }
     public var errorDescription: String? { message }
 }
 
-/// Tagged diagnostic log to /tmp/traceclone.log (grep prefixes: tap: mic: asr: diarize: keymoment:).
+/// Tagged diagnostic log to /tmp/aside.log (grep prefixes: tap: mic: asr: diarize: keymoment:).
 /// Mirrors Workbench's `/tmp/workbench.log` convention so behaviour is verifiable without UI poking.
 public enum DebugLog {
-    private static let url = URL(fileURLWithPath: "/tmp/traceclone.log")
-    private static let queue = DispatchQueue(label: "trace.debuglog")
+    private static let url = URL(fileURLWithPath: "/tmp/aside.log")
+    private static let queue = DispatchQueue(label: "aside.debuglog")
 
     public static func log(_ message: String) {
         let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"

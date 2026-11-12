@@ -1,6 +1,6 @@
 import AVFoundation
 import Foundation
-import TraceCore
+import AsideCore
 
 // Stage 1 verifier — no UI. Captures both tracks, then asserts each has real audio.
 //   swift run SmokeTest record [seconds] [outdir]
@@ -69,8 +69,8 @@ if args[1] == "transcribe" {
     catch {
         print("❌ Core Audio can't open \(file.lastPathComponent): \(error.localizedDescription)")
         print("   Use .wav/.aiff/.m4a/.mp3. Known-good test:")
-        print("     say -o /tmp/tc-test.aiff \"this is a test of the transcription engine\"")
-        print("     swift run SmokeTest transcribe /tmp/tc-test.aiff")
+        print("     say -o /tmp/aside-test.aiff \"this is a test of the transcription engine\"")
+        print("     swift run SmokeTest transcribe /tmp/aside-test.aiff")
         exit(1)
     }
     let useWhisper = args.contains("--whisper")
@@ -94,7 +94,8 @@ if args[1] == "check" {
     TranscriptMerger.selfCheck()
     DictationFormatter.selfCheck()
     try TrackStitcher.selfCheck()
-    let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("tc-store-check")
+    try LegacyMigration.selfCheck()
+    let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("aside-store-check")
     try? FileManager.default.removeItem(at: tmp)
     let store = SessionStore(root: tmp)
     var session = Session(title: "Round Trip", startedAt: Date())
@@ -106,7 +107,7 @@ if args[1] == "check" {
     assert(back.count == 1, "session persisted")
     assert(back[0].keyMoments.first?.text == "ship it", "key moment round-trips")
     assert(FileManager.default.fileExists(atPath: store.folder(for: session).appendingPathComponent("transcript.md").path), "transcript written")
-    print("✅ TranscriptMerger + DictationFormatter + TrackStitcher selfChecks + SessionStore round-trip PASS")
+    print("✅ TranscriptMerger + DictationFormatter + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
     exit(0)
 }
 
@@ -116,7 +117,7 @@ guard #available(macOS 14.2, *) else {
 }
 
 let seconds = args.count > 2 ? (Double(args[2]) ?? 10) : 10
-let outDir = URL(fileURLWithPath: args.count > 3 ? args[3] : "/tmp/tc-test")
+let outDir = URL(fileURLWithPath: args.count > 3 ? args[3] : "/tmp/aside-test")
 try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
 let sysURL = outDir.appendingPathComponent("system.caf")
 let micURL = outDir.appendingPathComponent("mic.caf")

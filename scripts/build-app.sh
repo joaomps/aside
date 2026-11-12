@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build TraceClone and wrap it into a TraceClone.app bundle (non-sandboxed, ad-hoc signed).
+# Build Aside and wrap it into a Aside.app bundle (non-sandboxed, ad-hoc signed).
 # Usage: scripts/build-app.sh [--release] [--launch]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,19 +14,19 @@ for arg in "$@"; do
   esac
 done
 
-echo "==> swift build -c $CONFIG --product TraceClone"
-swift build -c "$CONFIG" --product TraceClone
+echo "==> swift build -c $CONFIG --product Aside"
+swift build -c "$CONFIG" --product Aside
 
-BIN_DIR="$(swift build -c "$CONFIG" --product TraceClone --show-bin-path)"
-BIN_PATH="$BIN_DIR/TraceClone"
-APP_DIR="build/TraceClone.app"
+BIN_DIR="$(swift build -c "$CONFIG" --product Aside --show-bin-path)"
+BIN_PATH="$BIN_DIR/Aside"
+APP_DIR="build/Aside.app"
 
 [[ -x "$BIN_PATH" ]] || { echo "Expected binary at $BIN_PATH — did the build succeed?"; exit 1; }
 
 echo "==> Assembling $APP_DIR"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/TraceClone"
+cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/Aside"
 cp Resources/Info.plist "$APP_DIR/Contents/Info.plist"
 cp Resources/AppIcon.icns "$APP_DIR/Contents/Resources/"
 printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"

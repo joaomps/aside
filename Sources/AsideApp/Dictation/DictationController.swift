@@ -1,5 +1,5 @@
 import AppKit
-import TraceCore
+import AsideCore
 
 /// The Wispr Flow loop: hold a key anywhere → speak → release → polished text lands at
 /// the cursor of the frontmost app. Quick-tap = hands-free (tap again to finish).
@@ -102,9 +102,9 @@ final class DictationController {
                 }
                 let segments = try await asr.transcribe(fileURL: audioURL, defaultSpeaker: "You")
                 let raw = segments.map(\.text).joined(separator: " ")
-                let rules = UserDefaults.standard.string(forKey: "tc.dictionary") ?? ""
+                let rules = UserDefaults.standard.string(forKey: "aside.dictionary") ?? ""
                 var text = DictationFormatter.format(raw, rules: rules)
-                if !text.isEmpty, UserDefaults.standard.bool(forKey: "tc.aiPolish"),
+                if !text.isEmpty, UserDefaults.standard.bool(forKey: "aside.aiPolish"),
                    #available(macOS 26.0, *) {
                     onStatus?("Polishing…")
                     text = await TextPolisher.polish(text)
@@ -129,12 +129,12 @@ final class DictationController {
         }
     }
 
-    /// Same engine prefs as the meeting transcript (tc.transcriptEngine / tc.modelVersion),
+    /// Same engine prefs as the meeting transcript (aside.transcriptEngine / aside.modelVersion),
     /// cached so repeated dictations don't reload models.
     private func currentEngine() -> any SpeechTranscriber {
         let d = UserDefaults.standard
-        let key = d.string(forKey: "tc.transcriptEngine") == "best" ? "best"
-                : d.string(forKey: "tc.modelVersion") == "v2" ? "fast-v2" : "fast-v3"
+        let key = d.string(forKey: "aside.transcriptEngine") == "best" ? "best"
+                : d.string(forKey: "aside.modelVersion") == "v2" ? "fast-v2" : "fast-v3"
         if let e = engines[key] { return e }
         let e: any SpeechTranscriber = key == "best"
             ? WhisperEngine()
@@ -144,7 +144,7 @@ final class DictationController {
     }
 
     private func playSound(_ name: String) {
-        guard UserDefaults.standard.object(forKey: "tc.dictationSounds") as? Bool ?? true else { return }
+        guard UserDefaults.standard.object(forKey: "aside.dictationSounds") as? Bool ?? true else { return }
         NSSound(named: name)?.play()
     }
 }

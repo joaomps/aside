@@ -1,6 +1,6 @@
-# TraceClone — assistant working notes
+# Aside — assistant working notes
 
-On-device Mac meeting transcriber cloning Trace (traceapp.info): captures mic + system
+On-device Mac meeting transcriber (Trace-style, formerly TraceClone — first launch migrates `App Support/TraceClone` + `com.nox.traceclone` prefs via `LegacyMigration`): captures mic + system
 audio, transcribes + diarizes on-device (FluidAudio/Parakeet), markdown transcript with
 inline ⌘K key moments, bottom overlay bar + menu-bar session list. Non-sandboxed,
 Developer-ID/ad-hoc, personal use.
@@ -9,14 +9,14 @@ Developer-ID/ad-hoc, personal use.
 ```
 cd trace-clone
 swift build 2>&1 | tail -8                  # compile check
-scripts/build-app.sh                        # -> build/TraceClone.app (ad-hoc signed)
-open build/TraceClone.app                    # menu-bar agent (waveform icon, no Dock icon)
+scripts/build-app.sh                        # -> build/Aside.app (ad-hoc signed)
+open build/Aside.app                    # menu-bar agent (waveform icon, no Dock icon)
 ```
 - Engine/no-UI checks: `swift run SmokeTest <check | record [s] [dir] | transcribe <file>>`.
   - `check` = pure-logic (merger + store), no TCC. `transcribe <file>` = ASR+diarize one file
     (first run downloads ~500MB models). `record` is a bare CLI → **unreliable for capture**
     (no Info.plist usage strings → TCC may hard-crash/deny); use the .app to test capture.
-- Bundle id `com.nox.traceclone`. Sessions: `~/Library/Application Support/TraceClone/Sessions/<stamp>_<title>/`
+- Bundle id `com.nox.aside`. Sessions: `~/Library/Application Support/Aside/Sessions/<stamp>_<title>/`
   (mic.caf, system.caf, transcript.md, meta.json).
 
 ## Permissions (TCC)
@@ -24,20 +24,20 @@ Two surfaces, prompted on first record by the .app (Info.plist has the usage str
 **Microphone** + **System Audio Recording** (Core Audio process tap, macOS 14.4+ — "never
 records the screen"). Ad-hoc resign on each rebuild invalidates grants → reset before relaunch:
 ```
-tccutil reset Microphone com.nox.traceclone
+tccutil reset Microphone com.nox.aside
 # System Audio Recording: re-toggle in System Settings ▸ Privacy if it stops prompting.
 ```
 
 ## Diagnostic log
-`DebugLog.log(...)` → `/tmp/traceclone.log`. Greps: `tap:` `mic:` (capture start/stop/format),
+`DebugLog.log(...)` → `/tmp/aside.log`. Greps: `tap:` `mic:` (capture start/stop/format),
 `asr:` `diarize:` (model load + counts), `keymoment:`, `coordinator:`, `launch:`.
 
 ## Layout
-- `Sources/TraceCore` (library): `AudioTap/` (ProcessTapCapturer = global Core Audio tap +
+- `Sources/AsideCore` (library): `AudioTap/` (ProcessTapCapturer = global Core Audio tap +
   aggregate device; MicCapturer = AVAudioEngine; CoreAudioHelpers), `Transcription/`
   (ASREngine, DiarizationEngine, TranscriptionPipeline, TranscriptMerger = pure logic +
   selfCheck), `Model/` (Session, SessionStore).
-- `Sources/TraceCloneApp` (executable): AppDelegate, RecordingCoordinator (session spine),
+- `Sources/AsideApp` (executable): AppDelegate, RecordingCoordinator (session spine),
   OverlayController (NoteBarPanel + AppKit bar), StatusItemController, Preferences, Shortcuts.
 - `Sources/SmokeTest`: CLI verifier.
 - Verified external API pins (FluidAudio v0.15.3 — README's 0.12.4 is stale; KeyboardShortcuts
@@ -59,7 +59,7 @@ is the alternate truncation cause — grep `tap: default system output device CH
 **Deferred (Stage 8b):** host-time track alignment + key-moment origin (currently wall-clock).
 **Done — WhisperKit "Best" engine:** `WhisperEngine` (argmaxinc/argmax-oss-swift v1.0.0,
 product `WhisperKit`, model `large-v3-v20240930_turbo`) behind a Preferences toggle
-(`tc.transcriptEngine` = fast/best). Both engines conform to `SpeechTranscriber`; the
+(`aside.transcriptEngine` = fast/best). Both engines conform to `SpeechTranscriber`; the
 coordinator picks per-pref; `TranscriptionPipeline.asr` is `any SpeechTranscriber`. Verified
 end-to-end via `SmokeTest transcribe <file> --whisper` (clean output after stripping Whisper
 `<|…|>` special/timestamp tokens — more accurate than Parakeet). Parakeet stays the live-recap
@@ -68,15 +68,15 @@ engine; diarization (FluidAudio) unchanged. **Deferred (Stage 8b):** host-time t
 **Done — Stage 9 "Flow" dictation (Wispr Flow clone, verify pending):** hold Fn (🌐) anywhere →
 speak → release → cleaned text pasted at cursor (pasteboard snapshot/restore + synthetic ⌘V —
 needs **Accessibility**, prompted at launch); quick-tap Fn = hands-free, tap again to finish.
-`TraceCloneApp/Dictation/` (DictationController, FnKeyMonitor = NSEvent flagsChanged keyCode 63,
+`AsideApp/Dictation/` (DictationController, FnKeyMonitor = NSEvent flagsChanged keyCode 63,
 TextInserter, DictationHUD pill w/ live waveform, DictationHistory → App Support
-`dictations.json` + menu-bar "Recent Dictations") + `TraceCore/Transcription/DictationFormatter`
-(filler strip + `tc.dictionary` rules; selfCheck wired into `SmokeTest check`). Reuses the
-meeting engine prefs (fast/best); Parakeet preloaded at launch. New prefs keys: `tc.fnDictation`
-(default on), `tc.dictationSounds`, `tc.dictionary`. Grep log: `dictation:`. User setup: System
+`dictations.json` + menu-bar "Recent Dictations") + `AsideCore/Transcription/DictationFormatter`
+(filler strip + `aside.dictionary` rules; selfCheck wired into `SmokeTest check`). Reuses the
+meeting engine prefs (fast/best); Parakeet preloaded at launch. New prefs keys: `aside.fnDictation`
+(default on), `aside.dictationSounds`, `aside.dictionary`. Grep log: `dictation:`. User setup: System
 Settings ▸ Keyboard ▸ "Press 🌐 key" → "Do Nothing". Design:
 `docs/superpowers/specs/2026-07-04-flow-dictation-design.md`.
-**Done — Stage 10 AI polish (pref `tc.aiPolish`, default off):** `Dictation/TextPolisher.swift`
+**Done — Stage 10 AI polish (pref `aside.aiPolish`, default off):** `Dictation/TextPolisher.swift`
 uses Apple FoundationModels (`SystemLanguageModel` / `LanguageModelSession`, macOS 26, no SPM
 dep) to rewrite dictation into clean prose; any failure/unavailability falls back to raw text
 (grep `polish:`). **This Mac has Apple Intelligence OFF** → model reports

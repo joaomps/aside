@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import TraceCore
+import AsideCore
 
 /// Session lifecycle spine: owns t0, starts both capturers into the session folder,
 /// records key-moment offsets, and on stop runs the on-device pipeline → transcript.md.
@@ -84,8 +84,8 @@ final class RecordingCoordinator: ObservableObject {
         let micURL = dir.appendingPathComponent(s.micTrackName)
         let sysURL = dir.appendingPathComponent(s.systemTrackName)
         // Honor the engine + model preferences (default: Fast / Parakeet multilingual v3).
-        let useWhisper = UserDefaults.standard.string(forKey: "tc.transcriptEngine") == "best"
-        let englishOnly = UserDefaults.standard.string(forKey: "tc.modelVersion") == "v2"
+        let useWhisper = UserDefaults.standard.string(forKey: "aside.transcriptEngine") == "best"
+        let englishOnly = UserDefaults.standard.string(forKey: "aside.modelVersion") == "v2"
         let asr: any SpeechTranscriber = useWhisper ? WhisperEngine() : ASREngine(englishOnly: englishOnly)
         let diar = DiarizationEngine()
         let pipeline = TranscriptionPipeline(asr: asr, diarizer: diar)

@@ -2,11 +2,11 @@
 import PackageDescription
 
 let package = Package(
-    name: "TraceClone",
+    name: "Aside",
     platforms: [.macOS("14.2")], // Core Audio process taps (CATapDescription) require 14.2+
     products: [
-        .library(name: "TraceCore", targets: ["TraceCore"]),
-        .executable(name: "TraceClone", targets: ["TraceCloneApp"]),
+        .library(name: "AsideCore", targets: ["AsideCore"]),
+        .executable(name: "Aside", targets: ["AsideApp"]),
         .executable(name: "SmokeTest", targets: ["SmokeTest"]),
     ],
     dependencies: [
@@ -19,25 +19,25 @@ let package = Package(
     ],
     targets: [
         .target(
-            name: "TraceCore",
+            name: "AsideCore",
             dependencies: [
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "WhisperKit", package: "argmax-oss-swift"),
             ],
-            path: "Sources/TraceCore"
+            path: "Sources/AsideCore"
         ),
         .executableTarget(
-            name: "TraceCloneApp",
+            name: "AsideApp",
             dependencies: [
-                "TraceCore",
+                "AsideCore",
                 .product(name: "FluidAudio", package: "FluidAudio"),
                 .product(name: "KeyboardShortcuts", package: "KeyboardShortcuts"),
             ],
-            path: "Sources/TraceCloneApp"
+            path: "Sources/AsideApp"
         ),
         .executableTarget(
             name: "SmokeTest",
-            dependencies: ["TraceCore"],
+            dependencies: ["AsideCore"],
             path: "Sources/SmokeTest"
         ),
     ]

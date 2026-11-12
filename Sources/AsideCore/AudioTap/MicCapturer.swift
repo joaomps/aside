@@ -34,7 +34,7 @@ public final class MicCapturer {
     private func beginSegment(url: URL) throws {
         let input = engine.inputNode
         let fmt = input.outputFormat(forBus: 0) // hardware input format (e.g. 48 kHz mono)
-        guard fmt.sampleRate > 0 else { throw TraceError("microphone unavailable (0 Hz) — permission?") }
+        guard fmt.sampleRate > 0 else { throw AsideError("microphone unavailable (0 Hz) — permission?") }
         format = fmt
 
         file = try AVAudioFile(forWriting: url, settings: fmt.settings,

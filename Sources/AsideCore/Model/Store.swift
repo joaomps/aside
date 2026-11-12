@@ -1,7 +1,7 @@
 import Foundation
 
 /// On-disk session store: one folder per session under
-/// ~/Library/Application Support/TraceClone/Sessions/. Plain folders + markdown ⇒
+/// ~/Library/Application Support/Aside/Sessions/. Plain folders + markdown ⇒
 /// "Reveal in Finder" and "Copy transcript" are trivial; nothing proprietary.
 public final class SessionStore {
     public let root: URL
@@ -9,7 +9,7 @@ public final class SessionStore {
     public init(root: URL? = nil) {
         self.root = root ?? FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TraceClone/Sessions", isDirectory: true)
+            .appendingPathComponent("Aside/Sessions", isDirectory: true)
         try? FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
     }
 

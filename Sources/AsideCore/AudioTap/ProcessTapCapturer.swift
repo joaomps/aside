@@ -13,7 +13,7 @@ public final class ProcessTapCapturer {
     private var aggregateID = AudioObjectID.unknown
     private var procID: AudioDeviceIOProcID?
     private var file: AVAudioFile?
-    private let queue = DispatchQueue(label: "trace.systemtap", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "aside.systemtap", qos: .userInitiated)
 
     // Recap path lives entirely OFF the IO thread: the callback only memcpy's raw bytes
     // into this preallocated ring; a drain timer reconstructs buffers + invokes onPCM.
@@ -60,7 +60,7 @@ public final class ProcessTapCapturer {
         var tap = AudioObjectID.unknown
         var err = AudioHardwareCreateProcessTap(tapDesc, &tap)
         guard err == noErr, tap.isValid else {
-            throw TraceError("AudioHardwareCreateProcessTap failed: \(err) (system-audio permission?)")
+            throw AsideError("AudioHardwareCreateProcessTap failed: \(err) (system-audio permission?)")
         }
         tapID = tap
 
@@ -70,7 +70,7 @@ public final class ProcessTapCapturer {
         // 3. Private aggregate device clocked off the current default output device.
         let outputUID = try AudioObjectID.readDefaultSystemOutputDevice().readDeviceUID()
         let description: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "TraceClone-SystemTap",
+            kAudioAggregateDeviceNameKey: "Aside-SystemTap",
             kAudioAggregateDeviceUIDKey: UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,   // never shows in the Sound menu
@@ -85,7 +85,7 @@ public final class ProcessTapCapturer {
         var aggregate = AudioObjectID.unknown
         err = AudioHardwareCreateAggregateDevice(description as CFDictionary, &aggregate)
         guard err == noErr, aggregate.isValid else {
-            throw TraceError("AudioHardwareCreateAggregateDevice failed: \(err)")
+            throw AsideError("AudioHardwareCreateAggregateDevice failed: \(err)")
         }
         aggregateID = aggregate
 
@@ -100,7 +100,7 @@ public final class ProcessTapCapturer {
             asbd.mSampleRate = clockRate
         }
         guard let fmt = AVAudioFormat(streamDescription: &asbd) else {
-            throw TraceError("could not build AVAudioFormat from tap ASBD")
+            throw AsideError("could not build AVAudioFormat from tap ASBD")
         }
         format = fmt
 
@@ -126,11 +126,11 @@ public final class ProcessTapCapturer {
                 if let data = mb.mData { self.recapRing.write(data, Int(mb.mDataByteSize)) }
             }
         }
-        guard err == noErr, let proc else { throw TraceError("AudioDeviceCreateIOProcIDWithBlock failed: \(err)") }
+        guard err == noErr, let proc else { throw AsideError("AudioDeviceCreateIOProcIDWithBlock failed: \(err)") }
         procID = proc
 
         err = AudioDeviceStart(aggregateID, proc)
-        guard err == noErr else { throw TraceError("AudioDeviceStart failed: \(err)") }
+        guard err == noErr else { throw AsideError("AudioDeviceStart failed: \(err)") }
 
         if recapEnabled { startRecapDrain() }
         addRateListener()
@@ -185,7 +185,7 @@ public final class ProcessTapCapturer {
 
     /// Drains the ring off the RT thread, rebuilds an owned PCM buffer, feeds the recap.
     private func startRecapDrain() {
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "trace.recapdrain", qos: .utility))
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "aside.recapdrain", qos: .utility))
         timer.schedule(deadline: .now() + 0.1, repeating: 0.1)
         timer.setEventHandler { [weak self] in
             guard let self, let cb = self.onPCM, let fmt = self.format,
