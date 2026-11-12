@@ -21,6 +21,15 @@ public final class ProcessTapCapturer {
     private var recapTimer: DispatchSourceTimer?
     private var recapEnabled = false
     private var deviceListener: AudioObjectPropertyListenerBlock?
+    private var rateListener: AudioObjectPropertyListenerBlock?
+
+    // Device-switch resilience: each output-device / clock-rate change closes the current
+    // file and starts a new segment; stop() stitches them back into one aligned track.
+    private var outputURL: URL?
+    private var segments: [TrackStitcher.Segment] = []
+    private var t0: TimeInterval = 0
+    private var restartWork: DispatchWorkItem?
+    private var restartAttempts = 0
 
     public private(set) var format: AVAudioFormat?
 
@@ -32,6 +41,16 @@ public final class ProcessTapCapturer {
 
     /// Begin capturing system audio to `outputURL` (a .caf — lossless, any channel layout).
     public func start(outputURL: URL) throws {
+        self.outputURL = outputURL
+        segments = []
+        t0 = ProcessInfo.processInfo.systemUptime
+        recapEnabled = onPCM != nil
+        try beginSegment(url: outputURL)
+        addOutputDeviceListener()
+    }
+
+    /// One tap + aggregate + file + IO proc, clocked off the CURRENT default output device.
+    private func beginSegment(url outputURL: URL) throws {
         // 1. Global tap: capture everything, exclude our own process (we play no audio,
         //    but excluding self is the safe, feedback-proof choice).
         let tapDesc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
@@ -97,7 +116,6 @@ public final class ProcessTapCapturer {
         // 5. IO proc. Realtime thread: only the proven file write + a raw memcpy into the
         //    ring. NO allocation here (allocating in the RT callback stalls the proc on long
         //    recordings — the cause of the half-meeting truncation).
-        recapEnabled = onPCM != nil
         var proc: AudioDeviceIOProcID?
         err = AudioDeviceCreateIOProcIDWithBlock(&proc, aggregateID, queue) { [weak self] _, inInputData, _, _, _ in
             guard let self, let file = self.file, let fmt = self.format else { return }
@@ -115,9 +133,54 @@ public final class ProcessTapCapturer {
         guard err == noErr else { throw TraceError("AudioDeviceStart failed: \(err)") }
 
         if recapEnabled { startRecapDrain() }
-        addOutputDeviceListener() // logs if a device change coincides with the tap dying
-
+        addRateListener()
+        segments.append(TrackStitcher.Segment(url: outputURL,
+                                              startOffset: ProcessInfo.processInfo.systemUptime - t0))
         DebugLog.log("tap: started \(fmt.sampleRate)Hz ch=\(fmt.channelCount) -> \(outputURL.lastPathComponent)")
+    }
+
+    /// Tear down the current segment's IO (tap, aggregate, file). Listeners on the system
+    /// object stay; the per-aggregate rate listener goes with the aggregate.
+    private func endSegment() {
+        recapTimer?.cancel()
+        recapTimer = nil
+        removeRateListener()
+        if aggregateID.isValid {
+            AudioDeviceStop(aggregateID, procID)
+            if let procID { AudioDeviceDestroyIOProcID(aggregateID, procID) }
+            AudioHardwareDestroyAggregateDevice(aggregateID)
+            aggregateID = .unknown
+        }
+        if tapID.isValid {
+            AudioHardwareDestroyProcessTap(tapID)
+            tapID = .unknown
+        }
+        procID = nil
+        file = nil
+        _ = recapRing.drain() // leftover bytes are in the old format
+    }
+
+    /// Debounced: AirPods connecting fires several property changes in a burst.
+    private func scheduleRestart(_ reason: String, after delay: TimeInterval = 0.5) {
+        restartWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.restartSegment(reason) }
+        restartWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func restartSegment(_ reason: String) {
+        guard let base = outputURL else { return } // stopped meanwhile
+        endSegment()
+        let url = TrackStitcher.segmentURL(base: base, index: segments.count + 1)
+        do {
+            try beginSegment(url: url)
+            restartAttempts = 0
+            DebugLog.log("tap: restarted after \(reason) -> segment \(segments.count)")
+        } catch {
+            restartAttempts += 1
+            DebugLog.log("tap: restart FAILED (\(reason), attempt \(restartAttempts)): \(error)")
+            if restartAttempts < 6 { scheduleRestart(reason, after: 1.0) }
+        }
     }
 
     /// Drains the ring off the RT thread, rebuilds an owned PCM buffer, feeds the recap.
@@ -148,8 +211,9 @@ public final class ProcessTapCapturer {
         var addr = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultSystemOutputDevice,
             mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        let block: AudioObjectPropertyListenerBlock = { _, _ in
-            DebugLog.log("tap: default system output device CHANGED mid-recording (can stop the tap)")
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            DebugLog.log("tap: default system output device CHANGED mid-recording")
+            self?.scheduleRestart("output device change")
         }
         deviceListener = block
         AudioObjectAddPropertyListenerBlock(AudioObjectID.system, &addr, DispatchQueue.main, block)
@@ -164,23 +228,43 @@ public final class ProcessTapCapturer {
         deviceListener = nil
     }
 
+    /// The aggregate's clock can flip under us (A2DP 48 kHz → HFP 24 kHz when a call
+    /// grabs the AirPods mic) without a device change; the open file would then be at the
+    /// wrong rate, so start a new segment.
+    private func addRateListener() {
+        guard aggregateID.isValid else { return }
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyNominalSampleRate,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let agg = aggregateID
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self, let rate = try? agg.readNominalSampleRate(),
+                  rate > 0, rate != self.format?.sampleRate else { return }
+            DebugLog.log("tap: aggregate clock CHANGED to \(rate)Hz mid-recording")
+            self.scheduleRestart("clock change")
+        }
+        rateListener = block
+        AudioObjectAddPropertyListenerBlock(agg, &addr, DispatchQueue.main, block)
+    }
+
+    private func removeRateListener() {
+        guard let block = rateListener, aggregateID.isValid else { rateListener = nil; return }
+        var addr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyNominalSampleRate,
+            mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        AudioObjectRemovePropertyListenerBlock(aggregateID, &addr, DispatchQueue.main, block)
+        rateListener = nil
+    }
+
     public func stop() {
-        recapTimer?.cancel()
-        recapTimer = nil
+        restartWork?.cancel()
+        restartWork = nil
         recapEnabled = false
         removeOutputDeviceListener()
-        if aggregateID.isValid {
-            AudioDeviceStop(aggregateID, procID)
-            if let procID { AudioDeviceDestroyIOProcID(aggregateID, procID) }
-            AudioHardwareDestroyAggregateDevice(aggregateID)
-            aggregateID = .unknown
-        }
-        if tapID.isValid {
-            AudioHardwareDestroyProcessTap(tapID)
-            tapID = .unknown
-        }
-        procID = nil
-        file = nil
+        endSegment()
+        if let outputURL { TrackStitcher.finalize(segments, into: outputURL) }
+        outputURL = nil
+        segments = []
         DebugLog.log("tap: stopped")
     }
 

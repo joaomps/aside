@@ -93,6 +93,7 @@ if args[1] == "transcribe" {
 if args[1] == "check" {
     TranscriptMerger.selfCheck()
     DictationFormatter.selfCheck()
+    try TrackStitcher.selfCheck()
     let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("tc-store-check")
     try? FileManager.default.removeItem(at: tmp)
     let store = SessionStore(root: tmp)
@@ -105,7 +106,7 @@ if args[1] == "check" {
     assert(back.count == 1, "session persisted")
     assert(back[0].keyMoments.first?.text == "ship it", "key moment round-trips")
     assert(FileManager.default.fileExists(atPath: store.folder(for: session).appendingPathComponent("transcript.md").path), "transcript written")
-    print("✅ TranscriptMerger + DictationFormatter selfChecks + SessionStore round-trip PASS")
+    print("✅ TranscriptMerger + DictationFormatter + TrackStitcher selfChecks + SessionStore round-trip PASS")
     exit(0)
 }
 
