@@ -17,7 +17,9 @@ struct PreferencesView: View {
     @AppStorage("aside.dictionary") private var dictionary = ""
     @AppStorage("aside.aiSummary") private var aiSummary = true
     @AppStorage("aside.autoDetect") private var autoDetect = true
-    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var launchAtLogin = Self.loginItemOn
+    // .requiresApproval counts as on: reporting it off would re-fire onChange and unregister.
+    private static var loginItemOn: Bool { [.enabled, .requiresApproval].contains(SMAppService.mainApp.status) }
     @AppStorage("aside.llmModel") private var llmModel = "qwen/qwen3.5-9b"
     @AppStorage("aside.obsidianExport") private var obsidianExport = true
     @AppStorage("aside.obsidianVault") private var obsidianVault = "/Users/me/Documents/Obsidian/Vault"
@@ -91,8 +93,12 @@ struct PreferencesView: View {
                     .onChange(of: launchAtLogin) { _, on in
                         do { try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
                         catch { DebugLog.log("launch: login item \(on ? "register" : "unregister") FAILED \(error)") }
-                        launchAtLogin = SMAppService.mainApp.status == .enabled
+                        launchAtLogin = Self.loginItemOn
                     }
+                if launchAtLogin, SMAppService.mainApp.status == .requiresApproval {
+                    Text("Approve Aside in System Settings ▸ General ▸ Login Items.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
             Section("Overlay") {
                 Toggle("Show the bar while recording", isOn: $showBar)

@@ -169,6 +169,10 @@ final class OverlayBarView: NSView {
     // Never-key panel: take the first click so the prompt works without activating Aside.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) { onClick?() ?? super.mouseDown(with: event) }
+    // Prompt mode: the whole bar is the button, whatever the label does with clicks.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        onClick != nil && frame.contains(point) ? self : super.hitTest(point)
+    }
 
     func setPrompt(_ text: String) { statusLabel.stringValue = text }
 
