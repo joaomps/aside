@@ -20,8 +20,8 @@ public actor ASREngine: SpeechTranscriber {
     /// `progress` reports download fraction [0,1]; called on an unspecified queue.
     public func ensureLoaded(progress: (@Sendable (Double) -> Void)? = nil) async throws {
         if manager != nil { return }
-        let handler: DownloadUtils.ProgressHandler? = progress.map { cb in
-            { (p: DownloadUtils.DownloadProgress) in cb(p.fractionCompleted) }
+        let handler: ProgressHandler? = progress.map { cb in
+            { (p: DownloadProgress) in cb(p.fractionCompleted) }
         }
         let models = try await AsrModels.downloadAndLoad(version: version, progressHandler: handler)
         let m = AsrManager(config: .default)

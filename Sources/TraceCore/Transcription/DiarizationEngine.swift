@@ -12,7 +12,11 @@ public actor DiarizationEngine {
 
     public func ensureLoaded() async throws {
         if manager != nil { return }
-        let m = OfflineDiarizerManager(config: OfflineDiarizerConfig())
+        // FluidAudio 0.18.2 flipped the default to overlapping segments; TranscriptMerger
+        // assigns one speaker per ASR segment, so keep the exclusive (pre-0.18.2) behaviour.
+        var cfg = OfflineDiarizerConfig()
+        cfg.postProcessing.exclusiveSegments = true
+        let m = OfflineDiarizerManager(config: cfg)
         try await m.prepareModels()
         manager = m
         DebugLog.log("diarize: models loaded")

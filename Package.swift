@@ -10,12 +10,12 @@ let package = Package(
         .executable(name: "SmokeTest", targets: ["SmokeTest"]),
     ],
     dependencies: [
-        // On-device ASR + speaker diarization (CoreML/ANE). v0.15.3 — README's 0.12.4 is stale.
-        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.15.3"),
-        // WhisperKit large-v3-turbo — "Best" accuracy transcript engine. v1.0.0.
-        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.0.0"),
+        // On-device ASR + speaker diarization (CoreML/ANE). v0.18.3.
+        .package(url: "https://github.com/FluidInference/FluidAudio.git", from: "0.18.3"),
+        // WhisperKit large-v3-turbo — "Best" accuracy transcript engine. v1.1.1.
+        .package(url: "https://github.com/argmaxinc/argmax-oss-swift.git", from: "1.1.1"),
         // Global hotkeys, no Accessibility permission. v3 API uses `initial:`.
-        .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "3.0.0"),
+        .package(url: "https://github.com/sindresorhus/KeyboardShortcuts", from: "3.1.0"),
     ],
     targets: [
         .target(
