@@ -7,9 +7,13 @@ import Foundation
 public actor NemotronEngine: SpeechTranscriber {
     private var manager: UnifiedAsrManager?
     public let language: String
+    private let booster: VocabularyBooster?
 
     /// `language`: ISO code ("pt", "en", …) or "auto". Unknown codes fall back to auto.
-    public init(language: String = "auto") { self.language = language }
+    public init(language: String = "auto", booster: VocabularyBooster? = nil) {
+        self.language = language
+        self.booster = booster
+    }
 
     static let pauseGap = 1.5
 
@@ -34,6 +38,8 @@ public actor NemotronEngine: SpeechTranscriber {
         let samples = try AudioConverter().resampleAudioFile(fileURL)
         let result = try await manager.transcribeDetailed(samples)
         DebugLog.log("asr: nemotron \(fileURL.lastPathComponent) \(result.text.count) chars / \(result.tokenTimings?.count ?? 0) tokens")
-        return ASREngine.segments(from: result, speaker: defaultSpeaker, pauseGap: Self.pauseGap)
+        let segs = ASREngine.segments(from: result, speaker: defaultSpeaker, pauseGap: Self.pauseGap)
+        guard let booster else { return segs }
+        return VocabularyBooster.apply(await booster.replacements(result: result, samples: samples, unified: true), to: segs)
     }
 }

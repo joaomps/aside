@@ -9,16 +9,18 @@ public enum TranscriptMerger {
     // MARK: Speaker assignment
 
     /// Assign each ASR segment the diarization speaker with the greatest time overlap,
-    /// then relabel raw ids → "Speaker 1/2/…" in first-appearance order.
-    /// Mic segments are passed through untouched (already "You").
-    public static func assignSpeakers(systemSegments: [TranscriptSegment],
-                                      spans: [SpeakerSpan]) -> [TranscriptSegment] {
-        guard !spans.isEmpty else { return systemSegments }
+    /// then relabel raw ids → "Speaker 1/2/…" in first-appearance order. `names` maps raw ids
+    /// recognised from the speaker library to a person's name (those skip the numbering).
+    /// Mic segments are passed through untouched (already "You"). `labels` = raw id → label.
+    public static func assignSpeakers(systemSegments: [TranscriptSegment], spans: [SpeakerSpan],
+                                      names: [String: String] = [:])
+        -> (segments: [TranscriptSegment], labels: [String: String]) {
+        guard !spans.isEmpty else { return (systemSegments, [:]) }
 
         var labelForRaw: [String: String] = [:]
         var nextSpeaker = 1
 
-        return systemSegments.map { seg in
+        let segments = systemSegments.map { seg in
             // Max-overlap span for this segment.
             var bestRaw: String?
             var bestOverlap = 0.0
@@ -33,6 +35,9 @@ public enum TranscriptMerger {
             let label: String
             if let existing = labelForRaw[raw] {
                 label = existing
+            } else if let name = names[raw] {
+                label = name
+                labelForRaw[raw] = name
             } else {
                 label = "Speaker \(nextSpeaker)"
                 labelForRaw[raw] = label
@@ -42,6 +47,7 @@ public enum TranscriptMerger {
             out.speaker = label
             return out
         }
+        return (segments, labelForRaw)
     }
 
     /// Distinct speaker labels in first-appearance order (for Session.speakers).
@@ -114,7 +120,10 @@ public enum TranscriptMerger {
             SpeakerSpan(rawSpeakerId: "B", start: 5.5, end: 9.5),
             SpeakerSpan(rawSpeakerId: "A", start: 9.5, end: 15),
         ]
-        let assigned = assignSpeakers(systemSegments: sys, spans: spans)
+        let assigned = assignSpeakers(systemSegments: sys, spans: spans).segments
+        let named = assignSpeakers(systemSegments: sys, spans: spans, names: ["B": "Ana"])
+        assert(named.segments.map(\.speaker) == ["Speaker 1", "Ana", "Speaker 1"], "known name skips numbering")
+        assert(named.labels == ["A": "Speaker 1", "B": "Ana"], "raw → label map")
         assert(assigned[0].speaker == "Speaker 1", "first raw speaker → Speaker 1")
         assert(assigned[1].speaker == "Speaker 2", "second raw speaker → Speaker 2")
         assert(assigned[2].speaker == "Speaker 1", "reused raw speaker keeps Speaker 1")

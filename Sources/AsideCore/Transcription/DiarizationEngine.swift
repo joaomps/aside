@@ -23,7 +23,8 @@ public actor DiarizationEngine {
     }
 
     /// Diarize a finished recording. The URL overload resamples to 16 kHz mono internally.
-    public func diarize(fileURL: URL) async throws -> [SpeakerSpan] {
+    /// `embeddings`: raw speaker id → mean 256-d voice embedding (for SpeakerLibrary).
+    public func diarize(fileURL: URL) async throws -> (spans: [SpeakerSpan], embeddings: [String: [Float]]) {
         try await ensureLoaded()
         guard let manager else { throw AsideError("diarizer not loaded") }
         let result = try await manager.process(fileURL)
@@ -33,6 +34,6 @@ public actor DiarizationEngine {
                         end: Double($0.endTimeSeconds))
         }
         DebugLog.log("diarize: \(fileURL.lastPathComponent) \(spans.count) spans")
-        return spans
+        return (spans, result.speakerDatabase ?? [:])
     }
 }

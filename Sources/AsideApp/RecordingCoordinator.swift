@@ -88,7 +88,7 @@ final class RecordingCoordinator: ObservableObject {
         let useWhisper = engineKey == "best"
         let asr = SpeechEngines.make(engineKey)
         let diar = DiarizationEngine()
-        let pipeline = TranscriptionPipeline(asr: asr, diarizer: diar)
+        let pipeline = TranscriptionPipeline(asr: asr, diarizer: diar, library: SpeakerLibrary())
         let store = self.store
         let kms = keyMoments
         processingStatus = useWhisper ? "Downloading Whisper model (first run, ~1 GB)…" : "Preparing models…"
@@ -110,6 +110,7 @@ final class RecordingCoordinator: ObservableObject {
                 s.speakers = out.speakers
                 try store.writeTranscript(out.markdown, for: s)
                 try store.save(s)
+                try? store.saveVoices(out.voices, for: s)
                 DebugLog.log("coordinator: transcript written for \(s.title)")
             } catch {
                 DebugLog.log("coordinator: pipeline FAILED \(error)")

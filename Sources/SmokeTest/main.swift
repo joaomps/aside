@@ -23,8 +23,8 @@ func rms(_ url: URL) -> (rms: Float, seconds: Double)? {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2, ["record", "check", "transcribe", "retranscribe"].contains(args[1]) else {
-    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder>>")
+guard args.count >= 2, ["record", "check", "transcribe", "retranscribe", "voices"].contains(args[1]) else {
+    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>...>")
     exit(2)
 }
 
@@ -55,10 +55,34 @@ if args[1] == "retranscribe" {
     exit(0)
 }
 
+// `voices` — diarize files (read-only) and print cosine distances between every speaker
+// embedding, within and across files. Tunes SpeakerLibrary.maxDistance (0.65).
+if args[1] == "voices" {
+    let diar = DiarizationEngine()
+    var all: [(String, [Float])] = []
+    for (i, path) in args.dropFirst(2).enumerated() {
+        let d = try await diar.diarize(fileURL: URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
+        for (raw, e) in d.embeddings.sorted(by: { $0.key < $1.key }) {
+            let secs = d.spans.filter { $0.rawSpeakerId == raw }.reduce(0) { $0 + $1.end - $1.start }
+            print("f\(i):\(raw)  \(Int(secs))s")
+            all.append(("f\(i):\(raw)", e))
+        }
+    }
+    func dist(_ a: [Float], _ b: [Float]) -> Float {
+        let dot = zip(a, b).reduce(0) { $0 + $1.0 * $1.1 }
+        let na = sqrt(a.reduce(0) { $0 + $1 * $1 }), nb = sqrt(b.reduce(0) { $0 + $1 * $1 })
+        return 1 - dot / (na * nb)
+    }
+    for i in all.indices { for j in all.indices where j > i {
+        print(String(format: "%@ ↔ %@  %.3f", all[i].0, all[j].0, dist(all[i].1, all[j].1)))
+    } }
+    exit(0)
+}
+
 // `transcribe` — run ASR + diarization on one audio file → markdown. Validates Stages 2-3
 // end-to-end (first run downloads ~500MB of models from HuggingFace).
 if args[1] == "transcribe" {
-    guard args.count > 2 else { print("usage: SmokeTest transcribe <audiofile> [--whisper | --nemotron [lang]]"); exit(2) }
+    guard args.count > 2 else { print("usage: SmokeTest transcribe <audiofile> [--whisper | --nemotron [lang]] [--vocab rules]"); exit(2) }
     let file = URL(fileURLWithPath: (args[2] as NSString).expandingTildeInPath)
     guard FileManager.default.fileExists(atPath: file.path) else {
         print("❌ no file at \(file.path)"); exit(1)
@@ -74,12 +98,15 @@ if args[1] == "transcribe" {
         exit(1)
     }
     let useWhisper = args.contains("--whisper")
+    // --vocab "<dictionary rules>": CTC boosting with Preferences-style rules (newline = \\n).
+    let vocab = args.firstIndex(of: "--vocab").flatMap { args.count > $0 + 1 ? args[$0 + 1].replacingOccurrences(of: "\\n", with: "\n") : nil }
+    let booster = vocab.map { v in VocabularyBooster { v } }
     let nemotronLang = args.firstIndex(of: "--nemotron").map { i in args.count > i + 1 && !args[i + 1].hasPrefix("-") ? args[i + 1] : "auto" }
     let engineName = useWhisper ? "Whisper large-v3-turbo" : nemotronLang.map { "Nemotron Unified 0.6B (\($0))" } ?? "Parakeet"
     print("ASR (\(engineName), first run downloads models) on \(file.lastPathComponent)…")
     do {
         let asr: any SpeechTranscriber = useWhisper ? WhisperEngine()
-            : nemotronLang.map { NemotronEngine(language: $0) } ?? ASREngine(version: .v3)
+            : nemotronLang.map { NemotronEngine(language: $0, booster: booster) } ?? ASREngine(version: .v3, booster: booster)
         let t0 = Date()
         try await asr.ensureLoaded(progress: nil)
         print("loaded in \(Int(Date().timeIntervalSince(t0)))s")
@@ -100,6 +127,8 @@ if args[1] == "transcribe" {
 if args[1] == "check" {
     TranscriptMerger.selfCheck()
     DictationFormatter.selfCheck()
+    VocabularyBooster.selfCheck()
+    try SpeakerLibrary.selfCheck()
     try TrackStitcher.selfCheck()
     try LegacyMigration.selfCheck()
     let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("aside-store-check")
@@ -109,12 +138,17 @@ if args[1] == "check" {
     session.keyMoments = [KeyMoment(offsetSeconds: 7, text: "ship it")]
     session.speakers = ["You", "Speaker 1"]
     try store.save(session)
-    try store.writeTranscript("# Round Trip\n[00:00:07] **You:** hi\n", for: session)
+    try store.writeTranscript("# Round Trip\n[00:00:07] **You:** hi\n[00:00:09] **Speaker 1:** yo\n", for: session)
     let back = store.recentSessions()
     assert(back.count == 1, "session persisted")
     assert(back[0].keyMoments.first?.text == "ship it", "key moment round-trips")
     assert(FileManager.default.fileExists(atPath: store.folder(for: session).appendingPathComponent("transcript.md").path), "transcript written")
-    print("✅ TranscriptMerger + DictationFormatter + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
+    let lib = SpeakerLibrary(url: tmp.appendingPathComponent("speakers.json"))
+    try store.saveVoices(["Speaker 1": [1, 0, 0]], for: session)
+    let renamed = try store.renameSpeaker("Speaker 1", to: "Ana", in: session, library: lib)
+    precondition(renamed.speakers == ["You", "Ana"], "rename: roster")
+    precondition(lib.names(for: ["S1": [1, 0, 0]]) == ["S1": "Ana"], "rename: voice learned")
+    print("✅ TranscriptMerger + DictationFormatter + VocabularyBooster + SpeakerLibrary + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
     exit(0)
 }
 

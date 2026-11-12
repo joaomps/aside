@@ -16,9 +16,14 @@ enum SpeechEngines {
         }
     }
 
+    /// Dictionary terms boost Parakeet + Nemotron (Whisper has no CTC token timings).
+    static let booster = VocabularyBooster { UserDefaults.standard.string(forKey: "aside.dictionary") ?? "" }
+
     static func make(_ key: String) -> any SpeechTranscriber {
         if key == "best" { return WhisperEngine() }
-        if key.hasPrefix("nemotron-") { return NemotronEngine(language: String(key.dropFirst("nemotron-".count))) }
-        return ASREngine(englishOnly: key == "fast-v2")
+        if key.hasPrefix("nemotron-") {
+            return NemotronEngine(language: String(key.dropFirst("nemotron-".count)), booster: booster)
+        }
+        return ASREngine(englishOnly: key == "fast-v2", booster: booster)
     }
 }

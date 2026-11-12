@@ -95,6 +95,17 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         copy.target = self; copy.representedObject = transcript; sub.addItem(copy)
         let reveal = NSMenuItem(title: "Reveal in Finder", action: #selector(revealItem(_:)), keyEquivalent: "")
         reveal.target = self; reveal.representedObject = folder; sub.addItem(reveal)
+        let others = s.speakers.filter { $0 != "You" }
+        if !others.isEmpty {
+            let name = NSMenuItem(title: "Name Speaker", action: nil, keyEquivalent: "")
+            let people = NSMenu()
+            for label in others {
+                let i = NSMenuItem(title: label + "…", action: #selector(nameSpeaker(_:)), keyEquivalent: "")
+                i.target = self; i.representedObject = (s, label); people.addItem(i)
+            }
+            name.submenu = people
+            sub.addItem(name)
+        }
         item.submenu = sub
         return item
     }
@@ -131,6 +142,26 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         guard let text = sender.representedObject as? String else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// Rename one session speaker; the voice is remembered so future meetings use the name.
+    @objc private func nameSpeaker(_ sender: NSMenuItem) {
+        guard let (session, label) = sender.representedObject as? (Session, String) else { return }
+        let alert = NSAlert()
+        alert.messageText = "Who is \(label)?"
+        alert.informativeText = "Renames them in this transcript. Aside will recognise this voice in future meetings."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        field.stringValue = label.hasPrefix("Speaker ") ? "" : label
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let new = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !new.isEmpty, new != label, new != "You" else { return }
+        do { _ = try store.renameSpeaker(label, to: new, in: session) }
+        catch { DebugLog.log("speakers: rename FAILED \(error)") }
     }
 
     @objc private func revealItem(_ sender: NSMenuItem) {

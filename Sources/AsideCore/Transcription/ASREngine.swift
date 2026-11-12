@@ -9,11 +9,17 @@ import Foundation
 public actor ASREngine: SpeechTranscriber {
     private var manager: AsrManager?
     private let version: AsrModelVersion
+    private let booster: VocabularyBooster?
 
-    public init(version: AsrModelVersion = .v3) { self.version = version }
+    public init(version: AsrModelVersion = .v3, booster: VocabularyBooster? = nil) {
+        self.version = version
+        self.booster = booster
+    }
 
     /// Convenience that keeps FluidAudio's enum out of the app layer.
-    public init(englishOnly: Bool) { self.version = englishOnly ? .v2 : .v3 }
+    public init(englishOnly: Bool, booster: VocabularyBooster? = nil) {
+        self.init(version: englishOnly ? .v2 : .v3, booster: booster)
+    }
 
     public var isLoaded: Bool { manager != nil }
 
@@ -36,7 +42,10 @@ public actor ASREngine: SpeechTranscriber {
         var state = try TdtDecoderState()
         let result = try await manager.transcribe(fileURL, decoderState: &state, language: nil)
         DebugLog.log("asr: \(fileURL.lastPathComponent) \(result.text.count) chars / \(result.tokenTimings?.count ?? 0) tokens")
-        return Self.segments(from: result, speaker: defaultSpeaker)
+        let segs = Self.segments(from: result, speaker: defaultSpeaker)
+        guard let booster, await booster.isActive else { return segs }
+        let samples = try AudioConverter().resampleAudioFile(fileURL)
+        return VocabularyBooster.apply(await booster.replacements(result: result, samples: samples, unified: false), to: segs)
     }
 
     /// Group per-token timings into sentence-ish lines.

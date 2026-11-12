@@ -35,6 +35,35 @@ public final class SessionStore {
         try Data(markdown.utf8).write(to: dir.appendingPathComponent(session.transcriptName))
     }
 
+    /// Speaker label → voice embedding for one session, so its speakers can be named later.
+    public func saveVoices(_ voices: [String: [Float]], for session: Session) throws {
+        try JSONEncoder().encode(voices).write(to: folder(for: session).appendingPathComponent("voices.json"))
+    }
+
+    /// Rename a speaker in one session (transcript lines, roster, voices.json) and teach the
+    /// speaker library that voice, so future meetings label it automatically.
+    public func renameSpeaker(_ old: String, to new: String, in session: Session,
+                              library: SpeakerLibrary = SpeakerLibrary()) throws -> Session {
+        let dir = folder(for: session)
+        let tURL = dir.appendingPathComponent(session.transcriptName)
+        let md = try String(contentsOf: tURL, encoding: .utf8)
+        try Data(md.replacingOccurrences(of: "] **\(old):** ", with: "] **\(new):** ").utf8).write(to: tURL)
+        var s = session
+        s.speakers = s.speakers.reduce(into: []) { acc, x in
+            let y = x == old ? new : x
+            if !acc.contains(y) { acc.append(y) }
+        }
+        try save(s)
+        let vURL = dir.appendingPathComponent("voices.json")
+        if var voices = try? JSONDecoder().decode([String: [Float]].self, from: Data(contentsOf: vURL)),
+           let e = voices.removeValue(forKey: old) {
+            if voices[new] == nil { voices[new] = e }
+            try JSONEncoder().encode(voices).write(to: vURL)
+            try library.remember(name: new, embedding: e)
+        }
+        return s
+    }
+
     public func recentSessions(limit: Int = 50) -> [Session] {
         guard let entries = try? FileManager.default.contentsOfDirectory(
             at: root, includingPropertiesForKeys: nil) else { return [] }
