@@ -89,7 +89,7 @@ at the aggregate's clock (frame counts matched the 24 kHz mic exactly), so the 4
 file played at 2×. Fix: ProcessTapCapturer reads `kAudioDevicePropertyNominalSampleRate` off
 the aggregate and overrides the ASBD rate (grep `tap: aggregate clock`). Damaged sessions were
 recovered by patching the CAF `desc` sample-rate float (offset 20, BE f64) on copies
-(`system-fixed.caf`). Mid-recording device SWITCH still truncates both tracks (known, deferred).
+(`system-fixed.caf`). Mid-recording device switch: tap/mic restart into segments, `TrackStitcher` joins them (`50521b8`, selfCheck only — verify on a real AirPods switch).
 **Done — Nov 2026 batch (commits after `b8306b3`):**
 - Engines: `NemotronEngine` (Nemotron Unified 0.6B, pref `aside.transcriptEngine`=nemotron + `aside.language`).
   `VocabularyBooster` = CTC 110m rescoring with `aside.dictionary` terms (cbw 0, minSim 0.7) + explicit
