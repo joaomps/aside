@@ -74,7 +74,7 @@ final class RecordingCoordinator: ObservableObject {
         guard state == .recording, var s = session, let dir = folder else { return }
         systemTap?.onPCM = nil
         systemTap?.stop(); mic?.stop()
-        liveRecap?.stop(); liveRecap = nil
+        let recapCleanup = liveRecap?.stop(); liveRecap = nil
         recapText = ""
         systemTap = nil; mic = nil
         s.endedAt = Date()
@@ -83,16 +83,17 @@ final class RecordingCoordinator: ObservableObject {
 
         let micURL = dir.appendingPathComponent(s.micTrackName)
         let sysURL = dir.appendingPathComponent(s.systemTrackName)
-        // Honor the engine + model preferences (default: Fast / Parakeet multilingual v3).
-        let useWhisper = UserDefaults.standard.string(forKey: "aside.transcriptEngine") == "best"
-        let englishOnly = UserDefaults.standard.string(forKey: "aside.modelVersion") == "v2"
-        let asr: any SpeechTranscriber = useWhisper ? WhisperEngine() : ASREngine(englishOnly: englishOnly)
+        // Honor the engine preference (default: Fast / Parakeet multilingual v3).
+        let engineKey = SpeechEngines.key()
+        let useWhisper = engineKey == "best"
+        let asr = SpeechEngines.make(engineKey)
         let diar = DiarizationEngine()
         let pipeline = TranscriptionPipeline(asr: asr, diarizer: diar)
         let store = self.store
         let kms = keyMoments
         processingStatus = useWhisper ? "Downloading Whisper model (first run, ~1 GB)…" : "Preparing models…"
         Task { @MainActor in
+            await recapCleanup?.value // free the streaming model before the batch one loads
             do {
                 // Surface the first-run download instead of a silent hang (Parakeet reports a
                 // fraction; WhisperKit downloads without one, so the prepared message stands).

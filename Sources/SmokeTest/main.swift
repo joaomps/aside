@@ -58,7 +58,7 @@ if args[1] == "retranscribe" {
 // `transcribe` — run ASR + diarization on one audio file → markdown. Validates Stages 2-3
 // end-to-end (first run downloads ~500MB of models from HuggingFace).
 if args[1] == "transcribe" {
-    guard args.count > 2 else { print("usage: SmokeTest transcribe <audiofile>"); exit(2) }
+    guard args.count > 2 else { print("usage: SmokeTest transcribe <audiofile> [--whisper | --nemotron [lang]]"); exit(2) }
     let file = URL(fileURLWithPath: (args[2] as NSString).expandingTildeInPath)
     guard FileManager.default.fileExists(atPath: file.path) else {
         print("❌ no file at \(file.path)"); exit(1)
@@ -74,14 +74,21 @@ if args[1] == "transcribe" {
         exit(1)
     }
     let useWhisper = args.contains("--whisper")
-    print("ASR (\(useWhisper ? "Whisper large-v3-turbo, ~1GB" : "Parakeet, ~500MB") first-run download) on \(file.lastPathComponent)…")
+    let nemotronLang = args.firstIndex(of: "--nemotron").map { i in args.count > i + 1 && !args[i + 1].hasPrefix("-") ? args[i + 1] : "auto" }
+    let engineName = useWhisper ? "Whisper large-v3-turbo" : nemotronLang.map { "Nemotron Unified 0.6B (\($0))" } ?? "Parakeet"
+    print("ASR (\(engineName), first run downloads models) on \(file.lastPathComponent)…")
     do {
-        let asr: any SpeechTranscriber = useWhisper ? WhisperEngine() : ASREngine(version: .v3)
+        let asr: any SpeechTranscriber = useWhisper ? WhisperEngine()
+            : nemotronLang.map { NemotronEngine(language: $0) } ?? ASREngine(version: .v3)
+        let t0 = Date()
+        try await asr.ensureLoaded(progress: nil)
+        print("loaded in \(Int(Date().timeIntervalSince(t0)))s")
+        let t1 = Date()
         let segs = try await asr.transcribe(fileURL: file, defaultSpeaker: "Speaker")
         let md = TranscriptMerger.render(title: file.deletingPathExtension().lastPathComponent,
                                          startedAt: Date(), segments: segs, keyMoments: [])
         print("\n" + md)
-        print("\n— \(segs.count) line(s). One [00:00:00] block = no token timings (tell Claude).")
+        print("\n— \(segs.count) line(s) in \(String(format: "%.1f", Date().timeIntervalSince(t1)))s. One [00:00:00] block = no token timings.")
     } catch {
         print("❌ transcription failed: \(error)")
         exit(1)

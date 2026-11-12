@@ -40,7 +40,9 @@ public actor ASREngine: SpeechTranscriber {
     }
 
     /// Group per-token timings into sentence-ish lines.
-    static func segments(from result: ASRResult, speaker: String) -> [TranscriptSegment] {
+    /// `pauseGap`: silence that ends a line. Nemotron emits tokens in bursts (emission
+    /// times, not alignment), so it needs a wider gap than Parakeet TDT.
+    static func segments(from result: ASRResult, speaker: String, pauseGap: Double = 0.6) -> [TranscriptSegment] {
         guard let tokens = result.tokenTimings, !tokens.isEmpty else {
             let text = clean(result.text)
             return text.isEmpty ? [] :
@@ -67,7 +69,7 @@ public actor ASREngine: SpeechTranscriber {
             if !curText.isEmpty {
                 let gap = t.startTime - lastEnd
                 let lineDuration = curEnd - curStart
-                if gap > 0.6 || lineDuration > 8.0 || clean(curText).count > 140 {
+                if gap > pauseGap || lineDuration > 8.0 || clean(curText).count > 140 {
                     flush()
                 }
             }

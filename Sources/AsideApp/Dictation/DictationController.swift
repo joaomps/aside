@@ -132,13 +132,9 @@ final class DictationController {
     /// Same engine prefs as the meeting transcript (aside.transcriptEngine / aside.modelVersion),
     /// cached so repeated dictations don't reload models.
     private func currentEngine() -> any SpeechTranscriber {
-        let d = UserDefaults.standard
-        let key = d.string(forKey: "aside.transcriptEngine") == "best" ? "best"
-                : d.string(forKey: "aside.modelVersion") == "v2" ? "fast-v2" : "fast-v3"
+        let key = SpeechEngines.key()
         if let e = engines[key] { return e }
-        let e: any SpeechTranscriber = key == "best"
-            ? WhisperEngine()
-            : ASREngine(englishOnly: key == "fast-v2")
+        let e = SpeechEngines.make(key)
         engines[key] = e
         return e
     }

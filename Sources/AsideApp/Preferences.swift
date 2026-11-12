@@ -7,6 +7,7 @@ import SwiftUI
 struct PreferencesView: View {
     @AppStorage("aside.transcriptEngine") private var engine = "fast"
     @AppStorage("aside.modelVersion") private var model = "v3"
+    @AppStorage("aside.language") private var language = "auto"
     @AppStorage("aside.showBarWhileRecording") private var showBar = true
     @AppStorage("aside.fnDictation") private var fnDictation = true
     @AppStorage("aside.dictationSounds") private var dictationSounds = true
@@ -42,7 +43,19 @@ struct PreferencesView: View {
             Section("Transcription") {
                 Picker("Transcript engine:", selection: $engine) {
                     Text("Fast (Parakeet)").tag("fast")
+                    Text("Multilingual (Nemotron 0.6B)").tag("nemotron")
                     Text("Best (Whisper large-v3-turbo)").tag("best")
+                }
+                if engine == "nemotron" {
+                    Picker("Language:", selection: $language) {
+                        Text("Auto-detect").tag("auto")
+                        Text("Português").tag("pt")
+                        Text("English").tag("en")
+                        Text("Español").tag("es")
+                        Text("Français").tag("fr")
+                        Text("Deutsch").tag("de")
+                        Text("Italiano").tag("it")
+                    }
                 }
                 if engine == "fast" {
                     Picker("Parakeet model:", selection: $model) {
@@ -51,8 +64,10 @@ struct PreferencesView: View {
                     }
                 }
                 Text(engine == "best"
-                     ? "Best: highest accuracy on messy meeting audio. First use downloads ~1 GB; slower per meeting (seconds on Apple silicon). Live recap still uses Parakeet."
-                     : "Fast: Parakeet runs in seconds and is great for clean audio. First use downloads ~500 MB. Fully offline after.")
+                     ? "Best: highest accuracy on messy meeting audio. First use downloads ~1 GB; slower per meeting (seconds on Apple silicon). Live recap uses Parakeet (English)."
+                     : engine == "nemotron"
+                     ? "Multilingual: NVIDIA Nemotron Unified, 25 European languages incl. Portuguese, with numbers/punctuation. First use downloads ~1.2 GB. Live recap also uses Nemotron (~2 s behind)."
+                     : "Fast: Parakeet runs in seconds and is great for clean audio. First use downloads ~500 MB. Fully offline after. Live recap uses Parakeet (English).")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Overlay") {

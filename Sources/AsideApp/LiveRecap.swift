@@ -36,7 +36,10 @@ final class LiveRecap {
 
     func start() {
         guard manager == nil else { return }
-        let mgr = StreamingModelVariant.parakeetEou160ms.createManager() // 120M, ~160ms latency
+        let mgr: any StreamingAsrManager = SpeechEngines.key().hasPrefix("nemotron")
+            ? StreamingUnifiedAsrManager(config: NemotronEngine.config(language: SpeechEngines.language),
+                                         encoderPrecision: .fp16)       // multilingual, ~2 s latency
+            : StreamingModelVariant.parakeetEou160ms.createManager()   // English, 120M, ~160 ms
         manager = mgr
         let queue = self.queue
         pumpTask = Task { [weak self] in
@@ -55,13 +58,19 @@ final class LiveRecap {
         }
     }
 
-    func stop() {
+    /// Returns the model-cleanup task so callers can wait for its memory to be freed
+    /// before loading the batch engine.
+    @discardableResult
+    func stop() -> Task<Void, Never> {
         pumpTask?.cancel()
         pumpTask = nil
         _ = queue.drainAll()
         let mgr = manager
         manager = nil
-        Task { await mgr?.cleanup() }
         DebugLog.log("recap: stopped")
+        return Task { await mgr?.cleanup() }
     }
 }
+
+// StreamingUnifiedAsrManager already has every StreamingAsrManager requirement.
+extension StreamingUnifiedAsrManager: @retroactive StreamingAsrManager {}
