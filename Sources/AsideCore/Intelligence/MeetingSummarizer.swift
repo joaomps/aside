@@ -53,6 +53,16 @@ public struct MeetingSummarizer: Sendable {
         return http.statusCode == 200
     }
 
+    /// Chat models the server offers (OpenAI `/models`, embedding models dropped); [] if unreachable.
+    public func models() async -> [String] {
+        var req = URLRequest(url: endpoint.appendingPathComponent("models"))
+        req.timeoutInterval = 2
+        guard let (data, _) = try? await URLSession.shared.data(for: req),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let list = root["data"] as? [[String: Any]] else { return [] }
+        return list.compactMap { $0["id"] as? String }.filter { !$0.localizedCaseInsensitiveContains("embed") }
+    }
+
     public func summarize(transcript: String, title: String) async throws -> MeetingSummary {
         let chunks = Self.chunk(transcript, maxChars: maxChunkChars)
         DebugLog.log("summary: start chars=\(transcript.count) chunks=\(chunks.count) model=\(model)")
@@ -112,7 +122,7 @@ public struct MeetingSummarizer: Sendable {
             "model": model,
             "messages": [["role": "system", "content": system], ["role": "user", "content": user]],
             "temperature": 0.2,
-            "max_tokens": 2048,
+            "max_tokens": 8192, // reasoning models spend tokens thinking before the JSON
             "stream": false,
             "response_format": ["type": "json_schema",
                                 "json_schema": ["name": "meeting_summary", "strict": true, "schema": Self.schema]],

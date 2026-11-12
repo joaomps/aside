@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import AsideCore
 
 /// After a transcript: LM Studio summary + action items → `summary.md` (pref `aside.aiSummary`,
@@ -17,9 +17,31 @@ enum MeetingNotes {
             model: defaults.string(forKey: "aside.llmModel").flatMap { $0.isEmpty ? nil : $0 } ?? "qwen/qwen3.5-9b")
     }
 
-    static var exporter: ObsidianExporter {
-        let vault = defaults.string(forKey: "aside.obsidianVault").flatMap { $0.isEmpty ? nil : $0 }
-        return vault.map { ObsidianExporter(vault: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) } ?? ObsidianExporter()
+    /// Where notes go (pref `aside.obsidianFolder`); nil until the user picks one.
+    static var exportFolder: URL? {
+        defaults.string(forKey: "aside.obsidianFolder").flatMap {
+            $0.isEmpty ? nil : URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, isDirectory: true)
+        }
+    }
+
+    /// Folder picker; saves the choice.
+    @MainActor static func chooseFolder() -> URL? {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+        p.prompt = "Use Folder"
+        p.message = "Where should meeting notes go? Any folder in any Obsidian vault."
+        p.directoryURL = exportFolder
+        NSApp.activate(ignoringOtherApps: true)
+        guard p.runModal() == .OK, let url = p.url else { return nil }
+        defaults.set(url.path, forKey: "aside.obsidianFolder")
+        return url
+    }
+
+    /// In Obsidian when the note sits in a vault, else the default markdown app.
+    static func open(_ note: URL) {
+        NSWorkspace.shared.open(ObsidianExporter.vault(containing: note) != nil ? ObsidianExporter.openURL(for: note) : note)
     }
 
     /// Calendar attendees plus named speakers ("Speaker N" / "Them" / "You" aren't people).
@@ -51,9 +73,10 @@ enum MeetingNotes {
 
     @discardableResult
     static func export(_ s: Session, folder: URL) throws -> URL {
+        guard let dir = exportFolder else { throw AsideError("no Obsidian folder chosen (Preferences ▸ Meeting notes)") }
         let transcript = try String(contentsOf: folder.appendingPathComponent(s.transcriptName), encoding: .utf8)
         let summary = try? String(contentsOf: folder.appendingPathComponent(summaryFile), encoding: .utf8)
-        return try exporter.export(sessionID: s.id.uuidString, title: s.title, startedAt: s.startedAt,
+        return try ObsidianExporter(directory: dir).export(sessionID: s.id.uuidString, title: s.title, startedAt: s.startedAt,
                                    durationSeconds: s.durationSeconds, attendees: attendees(s),
                                    summaryMarkdown: summary, transcriptMarkdown: transcript)
     }
@@ -62,6 +85,7 @@ enum MeetingNotes {
     static func run(_ s: Session, folder: URL) async {
         if summaryEnabled { await summarize(s, folder: folder) }
         guard exportEnabled else { return }
+        guard exportFolder != nil else { DebugLog.log("obsidian: no folder chosen — skipped"); return }
         do { try export(s, folder: folder) } catch { DebugLog.log("obsidian: FAILED \(error)") }
     }
 }

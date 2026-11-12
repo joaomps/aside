@@ -1,20 +1,32 @@
 import Foundation
 
-/// Writes a finished meeting as a note into an Obsidian vault (`meetings/YYYY-MM-DD <title>.md`).
+/// Writes a finished meeting as a note (`YYYY-MM-DD <title>.md`) into a chosen folder — any folder
+/// of any Obsidian vault (or none: it's plain markdown).
 /// Re-exporting the same session overwrites its note; notes the user wrote themselves are never touched.
 public struct ObsidianExporter: Sendable {
-    private let vault: URL
-    private let folder: String
+    public let directory: URL
 
-    public init(vault: URL = URL(fileURLWithPath: "/Users/me/Documents/Obsidian/Vault"), folder: String = "meetings") {
-        self.vault = vault
-        self.folder = folder
+    public init(directory: URL) { self.directory = directory }
+
+    /// The vault holding `url`: nearest ancestor with a `.obsidian` folder.
+    public static func vault(containing url: URL) -> URL? {
+        var dir = url.standardizedFileURL
+        while dir.path != "/" {
+            if FileManager.default.fileExists(atPath: dir.appendingPathComponent(".obsidian").path) { return dir }
+            dir.deleteLastPathComponent()
+        }
+        return nil
+    }
+
+    /// `obsidian://open?path=…` opens the note in whichever vault holds it.
+    public static func openURL(for note: URL) -> URL {
+        URL(string: "obsidian://open?path=" + note.path.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!)!
     }
 
     /// Writes/updates the note and returns its URL.
     public func export(sessionID: String, title: String, startedAt: Date, durationSeconds: TimeInterval?,
                        attendees: [String], summaryMarkdown: String?, transcriptMarkdown: String) throws -> URL {
-        let dir = vault.appendingPathComponent(folder, isDirectory: true)
+        let dir = directory
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         let base = String(Self.noteFileName(date: startedAt, title: title).dropLast(3))
@@ -124,7 +136,7 @@ public struct ObsidianExporter: Sendable {
 
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("obsidian-check-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: tmp) }
-        let ex = ObsidianExporter(vault: tmp, folder: "meetings")
+        let ex = ObsidianExporter(directory: tmp.appendingPathComponent("meetings"))
         func run(_ id: String, _ transcript: String = "# T\n\n[00:00:01] **You:** hi", summary: String? = nil) throws -> URL {
             try ex.export(sessionID: id, title: "Sync", startedAt: date, durationSeconds: 1500,
                           attendees: ["Ana", "Doe, Jo"], summaryMarkdown: summary, transcriptMarkdown: transcript)
@@ -149,6 +161,10 @@ public struct ObsidianExporter: Sendable {
             let c = try run("s3")
             check(c.lastPathComponent == "\(d) Sync 4.md", "skips user note")
             check(try String(contentsOf: own, encoding: .utf8).hasSuffix("mine"), "user note untouched")
+            check(vault(containing: c) == nil, "no vault")
+            try FileManager.default.createDirectory(at: tmp.appendingPathComponent(".obsidian"), withIntermediateDirectories: true)
+            check(vault(containing: c)?.path == tmp.standardizedFileURL.path, "vault found")
+            check(openURL(for: URL(fileURLWithPath: "/v/a b.md")).absoluteString == "obsidian://open?path=%2Fv%2Fa%20b%2Emd", "open url")
         } catch {
             fatalError("ObsidianExporter selfCheck threw: \(error)")
         }

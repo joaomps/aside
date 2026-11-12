@@ -22,7 +22,9 @@ struct PreferencesView: View {
     private static var loginItemOn: Bool { [.enabled, .requiresApproval].contains(SMAppService.mainApp.status) }
     @AppStorage("aside.llmModel") private var llmModel = "qwen/qwen3.5-9b"
     @AppStorage("aside.obsidianExport") private var obsidianExport = true
-    @AppStorage("aside.obsidianVault") private var obsidianVault = "/Users/me/Documents/Obsidian/Vault"
+    @AppStorage("aside.obsidianFolder") private var obsidianFolder = ""
+    @AppStorage("aside.llmEndpoint") private var llmEndpoint = "http://localhost:1234/v1"
+    @State private var llmModels: [String] = []
 
     var body: some View {
         Form {
@@ -81,11 +83,40 @@ struct PreferencesView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Meeting notes") {
-                Toggle("Summary + action items (LM Studio)", isOn: $aiSummary)
-                if aiSummary { TextField("LM Studio model:", text: $llmModel) }
+                Toggle("Summary + action items (local LLM)", isOn: $aiSummary)
+                if aiSummary {
+                    TextField("Server:", text: $llmEndpoint)
+                    HStack {
+                        if llmModels.isEmpty {
+                            TextField("Model:", text: $llmModel)
+                        } else {
+                            Picker("Model:", selection: $llmModel) {
+                                ForEach(llmModels.contains(llmModel) ? llmModels : [llmModel] + llmModels, id: \.self) { Text($0).tag($0) }
+                            }
+                        }
+                        Button("Refresh") { Task { await loadModels() } }
+                    }
+                    if llmModels.isEmpty {
+                        Text("⚠️ No models found — start LM Studio's local server, then Refresh.")
+                            .font(.caption).foregroundStyle(.orange)
+                    }
+                }
                 Toggle("Export each meeting to Obsidian", isOn: $obsidianExport)
-                if obsidianExport { TextField("Vault folder:", text: $obsidianVault) }
-                Text("Summary runs after the transcript with LM Studio's local server (localhost:1234) — skipped when it isn't running. Notes go to <vault>/meetings/.")
+                if obsidianExport {
+                    HStack {
+                        Text(obsidianFolder.isEmpty ? "No folder chosen" : (obsidianFolder as NSString).abbreviatingWithTildeInPath)
+                            .lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(obsidianFolder.isEmpty ? .orange : .primary)
+                        Spacer()
+                        Button("Choose…") { if let u = MeetingNotes.chooseFolder() { obsidianFolder = u.path } }
+                    }
+                    if !obsidianFolder.isEmpty {
+                        Text(ObsidianExporter.vault(containing: URL(fileURLWithPath: obsidianFolder)).map { "Vault: \($0.lastPathComponent)" }
+                             ?? "⚠️ Not inside an Obsidian vault — notes are saved but open in your default app.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Text("Summary runs after the transcript on a local OpenAI-compatible server — LM Studio (localhost:1234/v1) or Ollama (localhost:11434/v1) — and is skipped when it isn't running.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("General") {
@@ -108,7 +139,15 @@ struct PreferencesView: View {
             }
         }
         .formStyle(.grouped)
+        .task(id: llmEndpoint) { await loadModels() }
         .frame(width: 460, height: 720)
+    }
+}
+
+extension PreferencesView {
+    private func loadModels() async {
+        let url = URL(string: llmEndpoint) ?? URL(string: "http://localhost:1234/v1")!
+        llmModels = await MeetingSummarizer(endpoint: url).models()
     }
 }
 

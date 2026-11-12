@@ -98,7 +98,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             let i = NSMenuItem(title: "Open Summary", action: #selector(openItem(_:)), keyEquivalent: "")
             i.target = self; i.representedObject = summary; sub.addItem(i)
         } else {
-            let i = NSMenuItem(title: "Summarize (LM Studio)", action: #selector(summarize(_:)), keyEquivalent: "")
+            let i = NSMenuItem(title: "Summarize (local LLM)", action: #selector(summarize(_:)), keyEquivalent: "")
             i.target = self; i.representedObject = s; sub.addItem(i)
         }
         let obs = NSMenuItem(title: "Export to Obsidian", action: #selector(exportObsidian(_:)), keyEquivalent: "")
@@ -175,8 +175,9 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     @objc private func exportObsidian(_ sender: NSMenuItem) {
-        guard let s = sender.representedObject as? Session else { return }
-        do { NSWorkspace.shared.open(try MeetingNotes.export(s, folder: store.folder(for: s))) }
+        guard let s = sender.representedObject as? Session,
+              MeetingNotes.exportFolder ?? MeetingNotes.chooseFolder() != nil else { return }
+        do { MeetingNotes.open(try MeetingNotes.export(s, folder: store.folder(for: s))) }
         catch { DebugLog.log("obsidian: FAILED \(error)") }
     }
 

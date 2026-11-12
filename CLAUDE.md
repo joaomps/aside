@@ -100,7 +100,7 @@ recovered by patching the CAF `desc` sample-rate float (offset 20, BE f64) on co
 - `SessionTranslator`: Canary 1B v2 (int4, en↔24 langs) on VAD utterances ≤ 14 s (per-line slicing
   hallucinated). Menu ▸ Translate → `transcript.<lang>.md`. ~100 s per 11-min meeting (debug).
 - `MeetingNotes`: LM Studio (`aside.llmModel` qwen/qwen3.5-9b, `aside.llmEndpoint`) → `summary.md`;
-  Qwen3.5 returns structured JSON in `reasoning_content`. Then Obsidian note → `<aside.obsidianVault>/meetings/`.
+  Qwen3.5 returns structured JSON in `reasoning_content`. Then Obsidian note → folder picked in Prefs (`aside.obsidianFolder`, any vault; opened via `obsidian://open?path=`). Model picker lists `<aside.llmEndpoint>/models` (LM Studio or Ollama).
   Grep `summary:` `obsidian:`.
 - `MeetingDetector` (pref `aside.autoDetect`): Teams mic-in, or Meet tab title in Chrome/Arc/Safari (needs
   Accessibility) → bar prompt, click = record with per-app tap (`ProcessTapCapturer.bundlePrefixes`,
