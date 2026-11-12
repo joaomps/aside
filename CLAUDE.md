@@ -12,7 +12,8 @@ swift build 2>&1 | tail -8                  # compile check
 scripts/build-app.sh                        # -> build/Aside.app (ad-hoc signed)
 open build/Aside.app                    # menu-bar agent (waveform icon, no Dock icon)
 ```
-- Engine/no-UI checks: `swift run SmokeTest <check | record [s] [dir] | transcribe <file>>`.
+- Engine/no-UI checks: `swift run SmokeTest <check | record [s] [dir] | transcribe <file> [--whisper | --nemotron [lang]] [--vocab rules] | voices <audio>... | translate <session> <src> <dst> | summarize <session> | detect | retranscribe <session>>`.
+  `translate`/`summarize`/`detect`/`voices` print only. **`retranscribe` OVERWRITES transcript.md — never run it on a real session; copy the folder first.**
   - `check` = pure-logic (merger + store), no TCC. `transcribe <file>` = ASR+diarize one file
     (first run downloads ~500MB models). `record` is a bare CLI → **unreliable for capture**
     (no Info.plist usage strings → TCC may hard-crash/deny); use the .app to test capture.
@@ -40,8 +41,8 @@ tccutil reset Microphone com.nox.aside
 - `Sources/AsideApp` (executable): AppDelegate, RecordingCoordinator (session spine),
   OverlayController (NoteBarPanel + AppKit bar), StatusItemController, Preferences, Shortcuts.
 - `Sources/SmokeTest`: CLI verifier.
-- Verified external API pins (FluidAudio v0.15.3 — README's 0.12.4 is stale; KeyboardShortcuts
-  v3) live in `NOTES-api.md`. Don't re-guess them.
+- External API pins: FluidAudio 0.18.3, argmax-oss-swift (WhisperKit) 1.1.1, KeyboardShortcuts
+  3.1 (older notes for 0.15.3) live in `NOTES-api.md`. Don't re-guess them.
 
 ## Status / deferred
 Done + compiles + boots: capture (1), batch ASR (2), diarization (3), overlay+hotkeys (4),
@@ -89,3 +90,20 @@ file played at 2×. Fix: ProcessTapCapturer reads `kAudioDevicePropertyNominalSa
 the aggregate and overrides the ASBD rate (grep `tap: aggregate clock`). Damaged sessions were
 recovered by patching the CAF `desc` sample-rate float (offset 20, BE f64) on copies
 (`system-fixed.caf`). Mid-recording device SWITCH still truncates both tracks (known, deferred).
+**Done — Nov 2026 batch (commits after `b8306b3`):**
+- Engines: `NemotronEngine` (Nemotron Unified 0.6B, pref `aside.transcriptEngine`=nemotron + `aside.language`).
+  `VocabularyBooster` = CTC 110m rescoring with `aside.dictionary` terms (cbw 0, minSim 0.7) + explicit
+  `misheard -> Right` rules; Parakeet + Nemotron only (Whisper has no CTC timings). Grep `vocab:`.
+- Speakers: `SpeakerLibrary` (`App Support/Aside/speakers.json`, cosine ≤ 0.3 — measured; same voice
+  0.18–0.22, different people ≥ 0.38). Menu ▸ session ▸ Name Speaker renames + learns. voices.json per session.
+- Live recap shows `Speaker N ·` from streaming Sortformer (balancedV2_1).
+- `SessionTranslator`: Canary 1B v2 (int4, en↔24 langs) on VAD utterances ≤ 14 s (per-line slicing
+  hallucinated). Menu ▸ Translate → `transcript.<lang>.md`. ~100 s per 11-min meeting (debug).
+- `MeetingNotes`: LM Studio (`aside.llmModel` qwen/qwen3.5-9b, `aside.llmEndpoint`) → `summary.md`;
+  Qwen3.5 returns structured JSON in `reasoning_content`. Then Obsidian note → `<aside.obsidianVault>/meetings/`.
+  Grep `summary:` `obsidian:`.
+- `MeetingDetector` (pref `aside.autoDetect`): Teams mic-in, or Meet tab title in Chrome/Arc/Safari (needs
+  Accessibility) → bar prompt, click = record with per-app tap (`ProcessTapCapturer.bundlePrefixes`,
+  global fallback). Grep `detect:` `tap: per-app`. **Unverified on a real call.**
+- `CalendarContext` (Calendar full access): session title + attendees from the event happening now.
+- Launch at login: SMAppService toggle in Preferences ▸ General.
