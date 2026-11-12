@@ -1,0 +1,90 @@
+import AppKit
+import KeyboardShortcuts
+import SwiftUI
+
+/// Preferences live in a normal key window, so SwiftUI + the KeyboardShortcuts.Recorder
+/// rebind UI work without the non-key-panel caveats.
+struct PreferencesView: View {
+    @AppStorage("tc.transcriptEngine") private var engine = "fast"
+    @AppStorage("tc.modelVersion") private var model = "v3"
+    @AppStorage("tc.showBarWhileRecording") private var showBar = true
+    @AppStorage("tc.fnDictation") private var fnDictation = true
+    @AppStorage("tc.dictationSounds") private var dictationSounds = true
+    @AppStorage("tc.aiPolish") private var aiPolish = false
+    @AppStorage("tc.dictionary") private var dictionary = ""
+
+    var body: some View {
+        Form {
+            Section("Dictation") {
+                Toggle("Hold 🌐 Fn to dictate anywhere", isOn: $fnDictation)
+                KeyboardShortcuts.Recorder("Alternate hold-to-dictate key:", name: .dictate)
+                Toggle("Play start / stop sounds", isOn: $dictationSounds)
+                Toggle("AI polish (rewrite into clean prose)", isOn: $aiPolish)
+                if #available(macOS 26.0, *), aiPolish, !TextPolisher.available {
+                    Text("⚠️ Apple Intelligence is off — enable it in System Settings ▸ Apple Intelligence & Siri, or polish is skipped.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                Text("Hold to talk, release to insert at the cursor. Quick-tap 🌐 for hands-free — tap again to finish. Set System Settings ▸ Keyboard ▸ “Press 🌐 key” to “Do Nothing”, and grant Accessibility so text can be inserted. AI polish uses Apple's on-device model (needs Apple Intelligence; adds ~a second).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Dictionary") {
+                TextEditor(text: $dictionary)
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(height: 64)
+                Text("One rule per line: “misheard -> Replacement”, or a single word to force its casing (e.g. “SaaS”).")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Shortcuts") {
+                KeyboardShortcuts.Recorder("Start / stop recording:", name: .toggleRecording)
+                KeyboardShortcuts.Recorder("Add key moment:", name: .addKeyMoment)
+                KeyboardShortcuts.Recorder("Show / hide bar:", name: .summonOverlay)
+            }
+            Section("Transcription") {
+                Picker("Transcript engine:", selection: $engine) {
+                    Text("Fast (Parakeet)").tag("fast")
+                    Text("Best (Whisper large-v3-turbo)").tag("best")
+                }
+                if engine == "fast" {
+                    Picker("Parakeet model:", selection: $model) {
+                        Text("Multilingual (v3)").tag("v3")
+                        Text("English-only (v2)").tag("v2")
+                    }
+                }
+                Text(engine == "best"
+                     ? "Best: highest accuracy on messy meeting audio. First use downloads ~1 GB; slower per meeting (seconds on Apple silicon). Live recap still uses Parakeet."
+                     : "Fast: Parakeet runs in seconds and is great for clean audio. First use downloads ~500 MB. Fully offline after.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Overlay") {
+                Toggle("Show the bar while recording", isOn: $showBar)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 460, height: 640)
+    }
+}
+
+@MainActor
+final class PreferencesWindowController {
+    private var window: NSWindow?
+
+    func show() {
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
+                             styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            w.title = "Trace Preferences"
+            // The grouped Form is List-backed and reports ideal size 0 pre-layout; with the
+            // default sizingOptions the hosting view collapses the window to 0×0 (invisible
+            // here, crashes elsewhere). Never let SwiftUI drive the window frame.
+            let host = NSHostingView(rootView: PreferencesView())
+            host.sizingOptions = []
+            w.contentView = host
+            w.setContentSize(NSSize(width: 460, height: 640))
+            w.isReleasedWhenClosed = false
+            w.center()
+            window = w
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+}

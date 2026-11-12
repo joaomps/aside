@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>TraceClone</string>
+    <key>CFBundleDisplayName</key>
+    <string>Trace</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.nox.traceclone</string>
+    <key>CFBundleExecutable</key>
+    <string>TraceClone</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.2</string>
+    <!-- Menu-bar agent: no Dock icon, no main window. -->
+    <key>LSUIElement</key>
+    <true/>
+    <!-- TCC prompts. NSAudioCaptureUsageDescription is required for the Core Audio
+         process tap (system audio) and is NOT in Xcode's dropdown — set here by hand. -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Trace records your microphone so your side of the conversation is transcribed on-device.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>Trace captures system audio so the other side of your meeting is transcribed on-device. It never records your screen.</string>
+</dict>
+</plist>

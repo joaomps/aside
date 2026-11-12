@@ -1,0 +1,94 @@
+import AVFoundation
+import FluidAudio
+import Foundation
+
+/// On-device batch ASR (FluidAudio Parakeet TDT). Loads CoreML models once (first run
+/// downloads from HuggingFace), then transcribes a file into timestamped TranscriptSegments.
+/// FluidAudio returns per-TOKEN timings (no segment type), so we group tokens into
+/// readable lines on long gaps / terminal punctuation.
+public actor ASREngine: SpeechTranscriber {
+    private var manager: AsrManager?
+    private let version: AsrModelVersion
+
+    public init(version: AsrModelVersion = .v3) { self.version = version }
+
+    /// Convenience that keeps FluidAudio's enum out of the app layer.
+    public init(englishOnly: Bool) { self.version = englishOnly ? .v2 : .v3 }
+
+    public var isLoaded: Bool { manager != nil }
+
+    /// `progress` reports download fraction [0,1]; called on an unspecified queue.
+    public func ensureLoaded(progress: (@Sendable (Double) -> Void)? = nil) async throws {
+        if manager != nil { return }
+        let handler: DownloadUtils.ProgressHandler? = progress.map { cb in
+            { (p: DownloadUtils.DownloadProgress) in cb(p.fractionCompleted) }
+        }
+        let models = try await AsrModels.downloadAndLoad(version: version, progressHandler: handler)
+        let m = AsrManager(config: .default)
+        try await m.loadModels(models)
+        manager = m
+        DebugLog.log("asr: models loaded (\(version))")
+    }
+
+    public func transcribe(fileURL: URL, defaultSpeaker: String) async throws -> [TranscriptSegment] {
+        try await ensureLoaded()
+        guard let manager else { throw TraceError("ASR not loaded") }
+        var state = try TdtDecoderState()
+        let result = try await manager.transcribe(fileURL, decoderState: &state, language: nil)
+        DebugLog.log("asr: \(fileURL.lastPathComponent) \(result.text.count) chars / \(result.tokenTimings?.count ?? 0) tokens")
+        return Self.segments(from: result, speaker: defaultSpeaker)
+    }
+
+    /// Group per-token timings into sentence-ish lines.
+    static func segments(from result: ASRResult, speaker: String) -> [TranscriptSegment] {
+        guard let tokens = result.tokenTimings, !tokens.isEmpty else {
+            let text = clean(result.text)
+            return text.isEmpty ? [] :
+                [TranscriptSegment(offsetSeconds: 0, endSeconds: result.duration, speaker: speaker, text: text)]
+        }
+
+        var out: [TranscriptSegment] = []
+        var curText = ""
+        var curStart = tokens[0].startTime
+        var curEnd = tokens[0].endTime
+        var lastEnd = tokens[0].startTime
+
+        func flush() {
+            let text = clean(curText)
+            if !text.isEmpty {
+                out.append(TranscriptSegment(offsetSeconds: curStart, endSeconds: curEnd, speaker: speaker, text: text))
+            }
+            curText = ""
+        }
+
+        for t in tokens {
+            // Break a line on a natural pause, a long monologue, or a wide line — so a
+            // meeting produces readable, scannable timestamps instead of one wall of text.
+            if !curText.isEmpty {
+                let gap = t.startTime - lastEnd
+                let lineDuration = curEnd - curStart
+                if gap > 0.6 || lineDuration > 8.0 || clean(curText).count > 140 {
+                    flush()
+                }
+            }
+            if curText.isEmpty { curStart = t.startTime }
+            curText += t.token
+            curEnd = t.endTime
+            lastEnd = t.endTime
+            let trimmed = clean(curText)
+            if let last = trimmed.last, ".?!".contains(last), trimmed.count > 8 { flush() }
+        }
+        flush()
+        return out
+    }
+
+    /// SentencePiece ▁ → space; collapse runs; drop orphaned LEADING punctuation (the model
+    /// places the pause-gap before the period, so a split can strand it at the next line's start).
+    static func clean(_ s: String) -> String {
+        var t = s.replacingOccurrences(of: "\u{2581}", with: " ")
+            .split(whereSeparator: { $0 == " " })
+            .joined(separator: " ")
+        while let f = t.first, " .,;:!?".contains(f) { t.removeFirst() }
+        return t
+    }
+}
