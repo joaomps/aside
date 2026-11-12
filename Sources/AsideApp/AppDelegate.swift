@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         installDictation()
         installMeetingDetection()
+        coordinator.requestCalendarAccess()
         DebugLog.log("launch: Aside ready")
     }
 

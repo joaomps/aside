@@ -22,9 +22,11 @@ enum MeetingNotes {
         return vault.map { ObsidianExporter(vault: URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath)) } ?? ObsidianExporter()
     }
 
-    /// Named people only: "Speaker N" / "Them" / "You" aren't attendees.
+    /// Calendar attendees plus named speakers ("Speaker N" / "Them" / "You" aren't people).
     static func attendees(_ s: Session) -> [String] {
-        s.speakers.filter { $0 != "You" && $0 != "Them" && !$0.hasPrefix("Speaker ") }
+        let named = s.speakers.filter { $0 != "You" && $0 != "Them" && !$0.hasPrefix("Speaker ") }
+        var seen = Set<String>()
+        return ((s.attendees ?? []) + named).filter { seen.insert($0.lowercased()).inserted }
     }
 
     /// Writes summary.md; nil when LM Studio is down or the call fails.

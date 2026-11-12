@@ -15,6 +15,7 @@ final class RecordingCoordinator: ObservableObject {
     var onStateChange: (() -> Void)?
 
     private let store = SessionStore()
+    private let calendar = CalendarContext()
     private var systemTap: ProcessTapCapturer?
     private var mic: MicCapturer?
     private var liveRecap: LiveRecap?
@@ -28,10 +29,20 @@ final class RecordingCoordinator: ObservableObject {
 
     func toggle() { isRecording ? stop() : start() }
 
+    /// Calendar prompt once (no-op when already decided); titles need it from the first meeting.
+    func requestCalendarAccess() {
+        guard !calendar.hasAccess else { return }
+        Task { _ = await calendar.requestAccess() }
+    }
+
     /// `meeting`: started from the auto-detect prompt → tap only that app's audio.
     func start(meeting: DetectedMeeting? = nil) {
         guard state == .idle else { return }
-        let s = Session(title: defaultTitle(meeting), startedAt: Date())
+        var s = Session(title: meeting?.app ?? "Session", startedAt: Date())
+        if let event = calendar.currentEvent(), !event.title.isEmpty {
+            s.title = event.title
+            s.attendees = event.attendees
+        }
         do {
             let dir = try store.createFolder(for: s)
             let sysCap = ProcessTapCapturer()
@@ -131,5 +142,4 @@ final class RecordingCoordinator: ObservableObject {
         onStateChange?()
     }
 
-    private func defaultTitle(_ meeting: DetectedMeeting?) -> String { meeting?.app ?? "Session" }
 }

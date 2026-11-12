@@ -27,6 +27,8 @@
          process tap (system audio) and is NOT in Xcode's dropdown — set here by hand. -->
     <key>NSMicrophoneUsageDescription</key>
     <string>Aside records your microphone so your side of the conversation is transcribed on-device.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Aside names each recording after the Apple Calendar event happening now and lists its attendees.</string>
     <key>NSAudioCaptureUsageDescription</key>
     <string>Aside captures system audio so the other side of your meeting is transcribed on-device. It never records your screen.</string>
 </dict>

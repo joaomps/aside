@@ -11,6 +11,7 @@ public struct Session: Codable, Identifiable, Equatable {
     public var transcriptName: String
     public var keyMoments: [KeyMoment]
     public var speakers: [String]
+    public var attendees: [String]?      // from the calendar event, when one matched
 
     public init(id: UUID = UUID(), title: String, startedAt: Date,
                 endedAt: Date? = nil,

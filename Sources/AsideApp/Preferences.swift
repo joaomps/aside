@@ -1,5 +1,7 @@
 import AppKit
 import KeyboardShortcuts
+import ServiceManagement
+import AsideCore
 import SwiftUI
 
 /// Preferences live in a normal key window, so SwiftUI + the KeyboardShortcuts.Recorder
@@ -15,6 +17,7 @@ struct PreferencesView: View {
     @AppStorage("aside.dictionary") private var dictionary = ""
     @AppStorage("aside.aiSummary") private var aiSummary = true
     @AppStorage("aside.autoDetect") private var autoDetect = true
+    @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @AppStorage("aside.llmModel") private var llmModel = "qwen/qwen3.5-9b"
     @AppStorage("aside.obsidianExport") private var obsidianExport = true
     @AppStorage("aside.obsidianVault") private var obsidianVault = "/Users/me/Documents/Obsidian/Vault"
@@ -82,6 +85,14 @@ struct PreferencesView: View {
                 if obsidianExport { TextField("Vault folder:", text: $obsidianVault) }
                 Text("Summary runs after the transcript with LM Studio's local server (localhost:1234) — skipped when it isn't running. Notes go to <vault>/meetings/.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("General") {
+                Toggle("Launch at login", isOn: $launchAtLogin)
+                    .onChange(of: launchAtLogin) { _, on in
+                        do { try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister() }
+                        catch { DebugLog.log("launch: login item \(on ? "register" : "unregister") FAILED \(error)") }
+                        launchAtLogin = SMAppService.mainApp.status == .enabled
+                    }
             }
             Section("Overlay") {
                 Toggle("Show the bar while recording", isOn: $showBar)

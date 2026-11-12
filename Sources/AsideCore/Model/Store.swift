@@ -76,7 +76,7 @@ public final class SessionStore {
 
     private func folderName(for s: Session) -> String {
         let stamp = Self.stampFormatter.string(from: s.startedAt)
-        let safe = s.title.replacingOccurrences(of: "/", with: "-")
+        let safe = String(s.title.replacingOccurrences(of: "/", with: "-").prefix(80)) // calendar titles can be long
         return "\(stamp)_\(safe)"
     }
 
