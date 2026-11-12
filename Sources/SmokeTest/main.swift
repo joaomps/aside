@@ -23,8 +23,8 @@ func rms(_ url: URL) -> (rms: Float, seconds: Double)? {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2, ["record", "check", "transcribe", "retranscribe", "voices", "translate"].contains(args[1]) else {
-    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>... | translate <sessionFolder> <src> <dst>>")
+guard args.count >= 2, ["record", "check", "transcribe", "retranscribe", "voices", "translate", "summarize"].contains(args[1]) else {
+    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>... | translate <sessionFolder> <src> <dst> | summarize <sessionFolder>>")
     exit(2)
 }
 
@@ -65,6 +65,18 @@ if args[1] == "translate", args.count > 4 {
                                                      source: args[3], target: args[4])
     print(TranscriptMerger.render(title: "\(dir.lastPathComponent) (\(args[3]) → \(args[4]))", startedAt: Date(),
                                   segments: segs, keyMoments: []))
+    print("— \(Int(Date().timeIntervalSince(t0)))s")
+    exit(0)
+}
+
+// `summarize` — LM Studio summary of a session's transcript.md; prints only, writes nothing.
+if args[1] == "summarize", args.count > 2 {
+    let dir = URL(fileURLWithPath: (args[2] as NSString).expandingTildeInPath, isDirectory: true)
+    let md = try String(contentsOf: dir.appendingPathComponent("transcript.md"), encoding: .utf8)
+    let llm = MeetingSummarizer()
+    guard await llm.isAvailable() else { print("❌ LM Studio not reachable at \(llm.endpoint)"); exit(1) }
+    let t0 = Date()
+    print(try await llm.summarize(transcript: md, title: dir.lastPathComponent).markdown)
     print("— \(Int(Date().timeIntervalSince(t0)))s")
     exit(0)
 }
@@ -144,6 +156,8 @@ if args[1] == "check" {
     VocabularyBooster.selfCheck()
     try SpeakerLibrary.selfCheck()
     SessionTranslator.selfCheck()
+    MeetingSummarizer.selfCheck()
+    ObsidianExporter.selfCheck()
     try TrackStitcher.selfCheck()
     try LegacyMigration.selfCheck()
     let tmp = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("aside-store-check")
@@ -163,7 +177,7 @@ if args[1] == "check" {
     let renamed = try store.renameSpeaker("Speaker 1", to: "Ana", in: session, library: lib)
     precondition(renamed.speakers == ["You", "Ana"], "rename: roster")
     precondition(lib.names(for: ["S1": [1, 0, 0]]) == ["S1": "Ana"], "rename: voice learned")
-    print("✅ TranscriptMerger + DictationFormatter + VocabularyBooster + SpeakerLibrary + SessionTranslator + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
+    print("✅ TranscriptMerger + DictationFormatter + VocabularyBooster + SpeakerLibrary + SessionTranslator + MeetingSummarizer + ObsidianExporter + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
     exit(0)
 }
 

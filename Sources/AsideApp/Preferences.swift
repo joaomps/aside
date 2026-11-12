@@ -13,6 +13,10 @@ struct PreferencesView: View {
     @AppStorage("aside.dictationSounds") private var dictationSounds = true
     @AppStorage("aside.aiPolish") private var aiPolish = false
     @AppStorage("aside.dictionary") private var dictionary = ""
+    @AppStorage("aside.aiSummary") private var aiSummary = true
+    @AppStorage("aside.llmModel") private var llmModel = "qwen/qwen3.5-9b"
+    @AppStorage("aside.obsidianExport") private var obsidianExport = true
+    @AppStorage("aside.obsidianVault") private var obsidianVault = "/Users/me/Documents/Obsidian/Vault"
 
     var body: some View {
         Form {
@@ -70,12 +74,20 @@ struct PreferencesView: View {
                      : "Fast: Parakeet runs in seconds and is great for clean audio. First use downloads ~500 MB. Fully offline after. Live recap uses Parakeet (English).")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Meeting notes") {
+                Toggle("Summary + action items (LM Studio)", isOn: $aiSummary)
+                if aiSummary { TextField("LM Studio model:", text: $llmModel) }
+                Toggle("Export each meeting to Obsidian", isOn: $obsidianExport)
+                if obsidianExport { TextField("Vault folder:", text: $obsidianVault) }
+                Text("Summary runs after the transcript with LM Studio's local server (localhost:1234) — skipped when it isn't running. Notes go to <vault>/meetings/.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             Section("Overlay") {
                 Toggle("Show the bar while recording", isOn: $showBar)
             }
         }
         .formStyle(.grouped)
-        .frame(width: 460, height: 640)
+        .frame(width: 460, height: 720)
     }
 }
 
@@ -85,7 +97,7 @@ final class PreferencesWindowController {
 
     func show() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 640),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 720),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Aside Preferences"
             // The grouped Form is List-backed and reports ideal size 0 pre-layout; with the
@@ -94,7 +106,7 @@ final class PreferencesWindowController {
             let host = NSHostingView(rootView: PreferencesView())
             host.sizingOptions = []
             w.contentView = host
-            w.setContentSize(NSSize(width: 460, height: 640))
+            w.setContentSize(NSSize(width: 460, height: 720))
             w.isReleasedWhenClosed = false
             w.center()
             window = w

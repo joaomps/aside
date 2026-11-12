@@ -93,6 +93,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         open.target = self; open.representedObject = transcript; sub.addItem(open)
         let copy = NSMenuItem(title: "Copy Transcript", action: #selector(copyItem(_:)), keyEquivalent: "")
         copy.target = self; copy.representedObject = transcript; sub.addItem(copy)
+        let summary = folder.appendingPathComponent(MeetingNotes.summaryFile)
+        if FileManager.default.fileExists(atPath: summary.path) {
+            let i = NSMenuItem(title: "Open Summary", action: #selector(openItem(_:)), keyEquivalent: "")
+            i.target = self; i.representedObject = summary; sub.addItem(i)
+        } else {
+            let i = NSMenuItem(title: "Summarize (LM Studio)", action: #selector(summarize(_:)), keyEquivalent: "")
+            i.target = self; i.representedObject = s; sub.addItem(i)
+        }
+        let obs = NSMenuItem(title: "Export to Obsidian", action: #selector(exportObsidian(_:)), keyEquivalent: "")
+        obs.target = self; obs.representedObject = s; sub.addItem(obs)
         let reveal = NSMenuItem(title: "Reveal in Finder", action: #selector(revealItem(_:)), keyEquivalent: "")
         reveal.target = self; reveal.representedObject = folder; sub.addItem(reveal)
         let others = s.speakers.filter { $0 != "You" }
@@ -106,6 +116,16 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             name.submenu = people
             sub.addItem(name)
         }
+        let tr = NSMenuItem(title: translating ? "Translating…" : "Translate", action: nil, keyEquivalent: "")
+        if !translating {
+            let langs = NSMenu()
+            for (title, pair) in [("Portuguese → English", ("pt", "en")), ("English → Portuguese", ("en", "pt"))] {
+                let i = NSMenuItem(title: title, action: #selector(translate(_:)), keyEquivalent: "")
+                i.target = self; i.representedObject = (s, pair.0, pair.1); langs.addItem(i)
+            }
+            tr.submenu = langs
+        }
+        sub.addItem(tr)
         item.submenu = sub
         return item
     }
@@ -142,6 +162,47 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         guard let text = sender.representedObject as? String else { return }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    @objc private func summarize(_ sender: NSMenuItem) {
+        guard let s = sender.representedObject as? Session else { return }
+        let folder = store.folder(for: s)
+        Task {
+            if await MeetingNotes.summarize(s, folder: folder) != nil {
+                NSWorkspace.shared.open(folder.appendingPathComponent(MeetingNotes.summaryFile))
+            }
+        }
+    }
+
+    @objc private func exportObsidian(_ sender: NSMenuItem) {
+        guard let s = sender.representedObject as? Session else { return }
+        do { NSWorkspace.shared.open(try MeetingNotes.export(s, folder: store.folder(for: s))) }
+        catch { DebugLog.log("obsidian: FAILED \(error)") }
+    }
+
+    private var translating = false
+
+    /// Canary speech translation of a session → `transcript.<target>.md` next to the original,
+    /// opened when done. Minutes per meeting; one at a time.
+    @objc private func translate(_ sender: NSMenuItem) {
+        guard !translating, let (s, src, dst) = sender.representedObject as? (Session, String, String) else { return }
+        translating = true
+        let folder = store.folder(for: s)
+        Task {
+            defer { translating = false }
+            do {
+                let md = try String(contentsOf: folder.appendingPathComponent(s.transcriptName), encoding: .utf8)
+                let segs = try await SessionTranslator.translate(
+                    transcript: md, micURL: folder.appendingPathComponent(s.micTrackName),
+                    systemURL: folder.appendingPathComponent(s.systemTrackName), source: src, target: dst)
+                let out = folder.appendingPathComponent("transcript.\(dst).md")
+                try Data(TranscriptMerger.render(title: "\(s.title) (\(src) → \(dst))", startedAt: s.startedAt,
+                                                 segments: segs, keyMoments: s.keyMoments).utf8).write(to: out)
+                NSWorkspace.shared.open(out)
+            } catch {
+                DebugLog.log("translate: FAILED \(error)")
+            }
+        }
     }
 
     /// Rename one session speaker; the voice is remembered so future meetings use the name.

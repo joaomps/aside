@@ -112,6 +112,8 @@ final class RecordingCoordinator: ObservableObject {
                 try store.save(s)
                 try? store.saveVoices(out.voices, for: s)
                 DebugLog.log("coordinator: transcript written for \(s.title)")
+                let done = s
+                Task { await MeetingNotes.run(done, folder: dir) } // off the bar: LLM can take a minute
             } catch {
                 DebugLog.log("coordinator: pipeline FAILED \(error)")
                 try? store.save(s) // keep audio + meta even if transcription failed
