@@ -23,8 +23,8 @@ func rms(_ url: URL) -> (rms: Float, seconds: Double)? {
 }
 
 let args = CommandLine.arguments
-guard args.count >= 2, ["record", "check", "transcribe", "retranscribe", "voices", "translate", "summarize"].contains(args[1]) else {
-    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>... | translate <sessionFolder> <src> <dst> | summarize <sessionFolder>>")
+guard args.count >= 2, ["record", "check", "transcribe", "retranscribe", "voices", "translate", "summarize", "detect"].contains(args[1]) else {
+    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>... | translate <sessionFolder> <src> <dst> | summarize <sessionFolder> | detect>")
     exit(2)
 }
 
@@ -78,6 +78,15 @@ if args[1] == "summarize", args.count > 2 {
     let t0 = Date()
     print(try await llm.summarize(transcript: md, title: dir.lastPathComponent).markdown)
     print("— \(Int(Date().timeIntervalSince(t0)))s")
+    exit(0)
+}
+
+// `detect` — Core Audio process list + meeting classification right now (read-only).
+if args[1] == "detect" {
+    let procs = MeetingDetector.audioProcesses()
+    for p in procs { print("\(p.bundleID) pid=\(p.pid) in=\(p.isRunningInput) out=\(p.isRunningOutput)") }
+    let m = MeetingDetector.classify(procs, windowTitles: MeetingDetector.windowTitles(forAppBundleID:))
+    print("meeting:", m.map { "\($0.app) in \($0.host) → tap \(MeetingDetector.processObjects(matching: $0.bundlePrefixes).count) proc" } ?? "none")
     exit(0)
 }
 
@@ -157,6 +166,7 @@ if args[1] == "check" {
     try SpeakerLibrary.selfCheck()
     SessionTranslator.selfCheck()
     MeetingSummarizer.selfCheck()
+    MeetingDetector.selfCheck()
     ObsidianExporter.selfCheck()
     try TrackStitcher.selfCheck()
     try LegacyMigration.selfCheck()
@@ -177,7 +187,7 @@ if args[1] == "check" {
     let renamed = try store.renameSpeaker("Speaker 1", to: "Ana", in: session, library: lib)
     precondition(renamed.speakers == ["You", "Ana"], "rename: roster")
     precondition(lib.names(for: ["S1": [1, 0, 0]]) == ["S1": "Ana"], "rename: voice learned")
-    print("✅ TranscriptMerger + DictationFormatter + VocabularyBooster + SpeakerLibrary + SessionTranslator + MeetingSummarizer + ObsidianExporter + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
+    print("✅ TranscriptMerger + DictationFormatter + VocabularyBooster + SpeakerLibrary + SessionTranslator + MeetingSummarizer + ObsidianExporter + MeetingDetector + TrackStitcher + LegacyMigration selfChecks + SessionStore round-trip PASS")
     exit(0)
 }
 

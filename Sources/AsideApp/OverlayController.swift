@@ -30,6 +30,8 @@ final class OverlayController: NSObject, NSTextFieldDelegate {
 
     func showRecording() {
         ensurePanel()
+        bar.onClick = nil
+        promptTimeout?.invalidate()
         bar.setMode(.recording)
         positionAndOrderFront()
         startTimer()
@@ -41,7 +43,26 @@ final class OverlayController: NSObject, NSTextFieldDelegate {
 
     func hide() {
         stopTimer()
+        bar.onClick = nil
+        promptTimeout?.invalidate()
         panel?.orderOut(nil)
+    }
+
+    private var promptTimeout: Timer?
+
+    /// Idle-bar prompt ("Teams call detected — click to record"); a click runs `action`.
+    /// Gone after 30 s or on `hide()`.
+    func showPrompt(_ text: String, action: @escaping () -> Void) {
+        ensurePanel()
+        stopTimer()
+        bar.setMode(.idle)
+        bar.setPrompt(text)
+        bar.onClick = { [weak self] in self?.hide(); action() }
+        positionAndOrderFront()
+        promptTimeout?.invalidate()
+        promptTimeout = Timer.scheduledTimer(withTimeInterval: 30, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.coordinator?.state == .idle { self?.hide() } }
+        }
     }
 
     // MARK: ⌘K note mode
@@ -143,6 +164,13 @@ final class OverlayBarView: NSView {
     private let statusLabel = NSTextField(labelWithString: "")
     let noteField = NSTextField()
     private let stack = NSStackView()
+    var onClick: (() -> Void)?
+
+    // Never-key panel: take the first click so the prompt works without activating Aside.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { onClick?() ?? super.mouseDown(with: event) }
+
+    func setPrompt(_ text: String) { statusLabel.stringValue = text }
 
     override init(frame: NSRect) {
         super.init(frame: frame)

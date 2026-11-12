@@ -14,6 +14,7 @@ struct PreferencesView: View {
     @AppStorage("aside.aiPolish") private var aiPolish = false
     @AppStorage("aside.dictionary") private var dictionary = ""
     @AppStorage("aside.aiSummary") private var aiSummary = true
+    @AppStorage("aside.autoDetect") private var autoDetect = true
     @AppStorage("aside.llmModel") private var llmModel = "qwen/qwen3.5-9b"
     @AppStorage("aside.obsidianExport") private var obsidianExport = true
     @AppStorage("aside.obsidianVault") private var obsidianVault = "/Users/me/Documents/Obsidian/Vault"
@@ -84,6 +85,9 @@ struct PreferencesView: View {
             }
             Section("Overlay") {
                 Toggle("Show the bar while recording", isOn: $showBar)
+                Toggle("Offer to record Teams / Google Meet calls", isOn: $autoDetect)
+                Text("Detects a Teams call or a Meet tab (Chrome, Arc, Safari) using the mic; click the bar to record only that app's audio. Meet needs Accessibility to read tab titles.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

@@ -37,6 +37,10 @@ public final class ProcessTapCapturer {
     /// queue (NOT the realtime IO thread) with an owned buffer — safe to keep/forward.
     public var onPCM: ((AVAudioPCMBuffer) -> Void)?
 
+    /// Per-app tap: bundle-id prefixes of the meeting app (Teams, a browser). Resolved to
+    /// Core Audio process objects at every segment start; none found → global tap.
+    public var bundlePrefixes: [String] = []
+
     public init() {}
 
     /// Begin capturing system audio to `outputURL` (a .caf — lossless, any channel layout).
@@ -53,7 +57,10 @@ public final class ProcessTapCapturer {
     private func beginSegment(url outputURL: URL) throws {
         // 1. Global tap: capture everything, exclude our own process (we play no audio,
         //    but excluding self is the safe, feedback-proof choice).
-        let tapDesc = CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+        let procs = bundlePrefixes.isEmpty ? [] : MeetingDetector.processObjects(matching: bundlePrefixes)
+        let tapDesc = procs.isEmpty ? CATapDescription(stereoGlobalTapButExcludeProcesses: [])
+                                    : CATapDescription(stereoMixdownOfProcesses: procs)
+        DebugLog.log("tap: \(procs.isEmpty ? "global" : "per-app \(bundlePrefixes) (\(procs.count) process(es))")")
         tapDesc.uuid = UUID()
         tapDesc.muteBehavior = .unmuted // do NOT mute the user's speakers while tapping
 

@@ -28,12 +28,14 @@ final class RecordingCoordinator: ObservableObject {
 
     func toggle() { isRecording ? stop() : start() }
 
-    func start() {
+    /// `meeting`: started from the auto-detect prompt → tap only that app's audio.
+    func start(meeting: DetectedMeeting? = nil) {
         guard state == .idle else { return }
-        let s = Session(title: defaultTitle(), startedAt: Date())
+        let s = Session(title: defaultTitle(meeting), startedAt: Date())
         do {
             let dir = try store.createFolder(for: s)
             let sysCap = ProcessTapCapturer()
+            sysCap.bundlePrefixes = meeting?.bundlePrefixes ?? []
             let micCap = MicCapturer()
             try sysCap.start(outputURL: dir.appendingPathComponent(s.systemTrackName))
             try micCap.start(outputURL: dir.appendingPathComponent(s.micTrackName))
@@ -129,5 +131,5 @@ final class RecordingCoordinator: ObservableObject {
         onStateChange?()
     }
 
-    private func defaultTitle() -> String { "Session" } // calendar auto-naming = future
+    private func defaultTitle(_ meeting: DetectedMeeting?) -> String { meeting?.app ?? "Session" }
 }
