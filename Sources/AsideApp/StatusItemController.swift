@@ -98,7 +98,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             let i = NSMenuItem(title: "Open Summary", action: #selector(openItem(_:)), keyEquivalent: "")
             i.target = self; i.representedObject = summary; sub.addItem(i)
         } else {
-            let i = NSMenuItem(title: "Summarize (local LLM)", action: #selector(summarize(_:)), keyEquivalent: "")
+            let i = NSMenuItem(title: MeetingNotes.useClaude ? "Summarize (Claude)" : "Summarize (local LLM)", action: #selector(summarize(_:)), keyEquivalent: "")
             i.target = self; i.representedObject = s; sub.addItem(i)
         }
         let obs = NSMenuItem(title: "Export to Obsidian", action: #selector(exportObsidian(_:)), keyEquivalent: "")

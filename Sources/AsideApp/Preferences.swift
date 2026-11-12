@@ -24,6 +24,8 @@ struct PreferencesView: View {
     @AppStorage("aside.obsidianExport") private var obsidianExport = true
     @AppStorage("aside.obsidianFolder") private var obsidianFolder = ""
     @AppStorage("aside.llmEndpoint") private var llmEndpoint = "http://localhost:1234/v1"
+    @AppStorage("aside.llmProvider") private var llmProvider = "local"
+    @AppStorage("aside.claudeModel") private var claudeModel = "opus"
     @State private var llmModels: [String] = []
 
     var body: some View {
@@ -83,8 +85,21 @@ struct PreferencesView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Meeting notes") {
-                Toggle("Summary + action items (local LLM)", isOn: $aiSummary)
+                Toggle("Summary + action items", isOn: $aiSummary)
                 if aiSummary {
+                    Picker("With:", selection: $llmProvider) {
+                        Text("Local LLM (LM Studio)").tag("local")
+                        Text("Claude (Claude Code CLI)").tag("claude")
+                    }
+                }
+                if aiSummary && llmProvider == "claude" {
+                    Picker("Model:", selection: $claudeModel) {
+                        ForEach(["opus", "sonnet", "haiku"], id: \.self) { Text($0.capitalized).tag($0) }
+                    }
+                    Text("Sends the transcript to Anthropic through your Claude Code login (`claude` must be installed and signed in).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if aiSummary && llmProvider == "local" {
                     TextField("Server:", text: $llmEndpoint)
                     HStack {
                         if llmModels.isEmpty {
@@ -116,7 +131,7 @@ struct PreferencesView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Text("Summary runs after the transcript with LM Studio's local server (localhost:1234/v1) — other OpenAI-compatible servers may work — and is skipped when it isn't running.")
+                Text("Summary runs after the transcript. Local: LM Studio's server (other OpenAI-compatible servers may work), skipped when it isn't running.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("General") {

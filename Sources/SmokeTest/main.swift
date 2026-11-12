@@ -24,7 +24,7 @@ func rms(_ url: URL) -> (rms: Float, seconds: Double)? {
 
 let args = CommandLine.arguments
 guard args.count >= 2, ["record", "check", "transcribe", "retranscribe", "voices", "translate", "summarize", "detect"].contains(args[1]) else {
-    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>... | translate <sessionFolder> <src> <dst> | summarize <sessionFolder> | detect>")
+    print("usage: SmokeTest <record [seconds] [outdir] | check | transcribe <audiofile> | retranscribe <sessionFolder> | voices <audio>... | translate <sessionFolder> <src> <dst> | summarize <sessionFolder> [model | --claude [model]] | detect>")
     exit(2)
 }
 
@@ -69,14 +69,19 @@ if args[1] == "translate", args.count > 4 {
     exit(0)
 }
 
-// `summarize` — LM Studio summary of a session's transcript.md; prints only, writes nothing.
+// `summarize` — LM Studio (or `--claude` CLI) summary of a session's transcript.md; prints only, writes nothing.
 if args[1] == "summarize", args.count > 2 {
     let dir = URL(fileURLWithPath: (args[2] as NSString).expandingTildeInPath, isDirectory: true)
     let md = try String(contentsOf: dir.appendingPathComponent("transcript.md"), encoding: .utf8)
-    let llm = MeetingSummarizer()
-    guard await llm.isAvailable() else { print("❌ LM Studio not reachable at \(llm.endpoint)"); exit(1) }
     let t0 = Date()
-    print(try await llm.summarize(transcript: md, title: dir.lastPathComponent).markdown)
+    if args.count > 3, args[3] == "--claude" {
+        print(try await MeetingSummarizer.claude(transcript: md, title: dir.lastPathComponent,
+                                                 model: args.count > 4 ? args[4] : "opus").markdown)
+    } else {
+        let llm = args.count > 3 ? MeetingSummarizer(model: args[3]) : MeetingSummarizer()
+        guard await llm.isAvailable() else { print("❌ LM Studio not reachable at \(llm.endpoint)"); exit(1) }
+        print(try await llm.summarize(transcript: md, title: dir.lastPathComponent).markdown)
+    }
     print("— \(Int(Date().timeIntervalSince(t0)))s")
     exit(0)
 }

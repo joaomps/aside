@@ -156,6 +156,48 @@ public struct MeetingSummarizer: Sendable {
         return try Self.parse(content)
     }
 
+    // MARK: - Claude CLI
+
+    /// Same summary via the Claude Code CLI (`claude -p`, the user's own login) — the transcript
+    /// leaves the device. `--safe-mode` + no tools keep the user's hooks/plugins/CLAUDE.md out of
+    /// the reply. One call, no chunking (1M context). Login shell: GUI apps lack the PATH to `claude`.
+    public static func claude(transcript: String, title: String, model: String) async throws -> MeetingSummary {
+        DebugLog.log("summary: claude start chars=\(transcript.count) model=\(model)")
+        let schema = String(decoding: try JSONSerialization.data(withJSONObject: Self.schema), as: UTF8.self)
+        let prompt = FileManager.default.temporaryDirectory.appendingPathComponent("aside-summary-\(UUID().uuidString).md")
+        try Data("Meeting title: \(title)\n\nTranscript:\n\(transcript)".utf8).write(to: prompt)
+        defer { try? FileManager.default.removeItem(at: prompt) }
+        let args = ["-lc", #"exec claude "$@""#, "zsh", "-p", "--safe-mode", "--tools", "", "--no-session-persistence",
+                    "--output-format", "json", "--model", model, "--system-prompt", systemPrompt, "--json-schema", schema]
+        let (data, status): (Data, Int32) = try await withCheckedThrowingContinuation { cont in
+            DispatchQueue.global().async {
+                do {
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                    p.arguments = args
+                    p.currentDirectoryURL = FileManager.default.temporaryDirectory
+                    p.standardInput = try FileHandle(forReadingFrom: prompt)
+                    let out = Pipe()
+                    p.standardOutput = out
+                    p.standardError = FileHandle.nullDevice
+                    try p.run()
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 900) { if p.isRunning { p.terminate() } }
+                    let d = out.fileHandleForReading.readDataToEndOfFile()
+                    p.waitUntilExit()
+                    cont.resume(returning: (d, p.terminationStatus))
+                } catch { cont.resume(throwing: error) }
+            }
+        }
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw AsideError(status == 127 ? "claude CLI not found — install Claude Code and run `claude` once to log in"
+                                           : "claude CLI exit \(status): \(String(decoding: data.prefix(300), as: UTF8.self))")
+        }
+        let result = root["result"] as? String ?? ""
+        guard root["is_error"] as? Bool != true else { throw AsideError("claude CLI: \(result.prefix(300))") }
+        DebugLog.log("summary: claude done cost=$\(root["total_cost_usd"] ?? "?") ms=\(root["duration_ms"] ?? "?")")
+        return try parse(result)
+    }
+
     // MARK: - Pure helpers
 
     /// Strips `<think>` blocks and code fences, then returns the first `{` … last `}` span.

@@ -12,7 +12,7 @@ swift build 2>&1 | tail -8                  # compile check
 scripts/build-app.sh                        # -> build/Aside.app (ad-hoc signed)
 open build/Aside.app                    # menu-bar agent (waveform icon, no Dock icon)
 ```
-- Engine/no-UI checks: `swift run SmokeTest <check | record [s] [dir] | transcribe <file> [--whisper | --nemotron [lang]] [--vocab rules] | voices <audio>... | translate <session> <src> <dst> | summarize <session> | detect | retranscribe <session>>`.
+- Engine/no-UI checks: `swift run SmokeTest <check | record [s] [dir] | transcribe <file> [--whisper | --nemotron [lang]] [--vocab rules] | voices <audio>... | translate <session> <src> <dst> | summarize <session> [--claude [model]] | detect | retranscribe <session>>`.
   `translate`/`summarize`/`detect`/`voices` print only. **`retranscribe` OVERWRITES transcript.md — never run it on a real session; copy the folder first.**
   - `check` = pure-logic (merger + store), no TCC. `transcribe <file>` = ASR+diarize one file
     (first run downloads ~500MB models). `record` is a bare CLI → **unreliable for capture**
@@ -101,6 +101,8 @@ recovered by patching the CAF `desc` sample-rate float (offset 20, BE f64) on co
   hallucinated). Menu ▸ Translate → `transcript.<lang>.md`. ~100 s per 11-min meeting (debug).
 - `MeetingNotes`: LM Studio (`aside.llmModel` qwen/qwen3.5-9b, `aside.llmEndpoint`) → `summary.md`;
   Qwen3.5 returns structured JSON in `reasoning_content`. Then Obsidian note → folder picked in Prefs (`aside.obsidianFolder`, any vault; opened via `obsidian://open?path=`). Model picker lists `<aside.llmEndpoint>/models` (LM Studio or Ollama).
+  Alt provider `aside.llmProvider`=claude: `MeetingSummarizer.claude` runs `claude -p --safe-mode --tools ""
+  --json-schema` via login zsh (model `aside.claudeModel`, default opus; ~13 s / 11k chars). Transcript leaves device.
   Grep `summary:` `obsidian:`.
 - `MeetingDetector` (pref `aside.autoDetect`): Teams mic-in, or Meet tab title in Chrome/Arc/Safari (needs
   Accessibility) → bar prompt, click = record with per-app tap (`ProcessTapCapturer.bundlePrefixes`,

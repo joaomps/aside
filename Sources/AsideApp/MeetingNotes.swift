@@ -51,17 +51,22 @@ enum MeetingNotes {
         return ((s.attendees ?? []) + named).filter { seen.insert($0.lowercased()).inserted }
     }
 
+    /// Pref `aside.llmProvider`: "local" (LM Studio, default) or "claude" (Claude Code CLI, cloud).
+    static var useClaude: Bool { defaults.string(forKey: "aside.llmProvider") == "claude" }
+    static var claudeModel: String { defaults.string(forKey: "aside.claudeModel") ?? "opus" }
+
     /// Writes summary.md; nil when LM Studio is down or the call fails.
     @discardableResult
     static func summarize(_ s: Session, folder: URL) async -> String? {
         let llm = summarizer
-        guard await llm.isAvailable() else {
+        if !useClaude, await !llm.isAvailable() {
             DebugLog.log("summary: LM Studio not reachable at \(llm.endpoint) — skipped")
             return nil
         }
         do {
             let md = try String(contentsOf: folder.appendingPathComponent(s.transcriptName), encoding: .utf8)
-            let out = try await llm.summarize(transcript: md, title: s.title).markdown
+            let out = try await (useClaude ? MeetingSummarizer.claude(transcript: md, title: s.title, model: claudeModel)
+                                           : llm.summarize(transcript: md, title: s.title)).markdown
             try Data(out.utf8).write(to: folder.appendingPathComponent(summaryFile))
             DebugLog.log("summary: wrote \(summaryFile) for \(s.title)")
             return out
