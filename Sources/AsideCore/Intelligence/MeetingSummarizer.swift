@@ -160,14 +160,14 @@ public struct MeetingSummarizer: Sendable {
 
     /// Same summary via the Claude Code CLI (`claude -p`, the user's own login) — the transcript
     /// leaves the device. `--safe-mode` + no tools keep the user's hooks/plugins/CLAUDE.md out of
-    /// the reply. One call, no chunking (1M context). Interactive login shell: GUI apps lack the PATH to `claude` (often set only in .zshrc).
+    /// the reply. One call, no chunking (1M context). Login shell: GUI apps lack the PATH to `claude`.
     public static func claude(transcript: String, title: String, model: String) async throws -> MeetingSummary {
         DebugLog.log("summary: claude start chars=\(transcript.count) model=\(model)")
         let schema = String(decoding: try JSONSerialization.data(withJSONObject: Self.schema), as: UTF8.self)
         let prompt = FileManager.default.temporaryDirectory.appendingPathComponent("aside-summary-\(UUID().uuidString).md")
         try Data("Meeting title: \(title)\n\nTranscript:\n\(transcript)".utf8).write(to: prompt)
         defer { try? FileManager.default.removeItem(at: prompt) }
-        let args = ["-ilc", #"exec claude "$@""#, "zsh", "-p", "--safe-mode", "--tools", "", "--no-session-persistence",
+        let args = ["-lc", #"exec claude "$@""#, "zsh", "-p", "--safe-mode", "--tools", "", "--no-session-persistence",
                     "--output-format", "json", "--model", model, "--system-prompt", systemPrompt, "--json-schema", schema]
         let (data, status): (Data, Int32) = try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global().async {
@@ -188,9 +188,7 @@ public struct MeetingSummarizer: Sendable {
                 } catch { cont.resume(throwing: error) }
             }
         }
-        // Interactive shell (.zshrc puts nvm/npm `claude` on PATH) may print banners first: JSON is the last line.
-        let json = String(decoding: data, as: UTF8.self).split(separator: "\n").last { $0.hasPrefix("{") }
-        guard let root = try? JSONSerialization.jsonObject(with: Data((json ?? "").utf8)) as? [String: Any] else {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw AsideError(status == 127 ? "claude CLI not found — install Claude Code and run `claude` once to log in"
                                            : "claude CLI exit \(status): \(String(decoding: data.prefix(300), as: UTF8.self))")
         }
