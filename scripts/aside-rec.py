@@ -21,7 +21,7 @@ System audio uses ScreenCaptureKit: the terminal app needs Screen Recording perm
 (System Settings > Privacy & Security). Transcription runs locally (Parakeet v2 English, or v3 with --multilingual);
 only the summary step sends the transcript to Claude via your own `claude` CLI login.
 """
-import argparse, datetime as dt, difflib, json, signal, subprocess, tempfile, time, wave
+import argparse, datetime as dt, difflib, json, signal, subprocess, sys, tempfile, time, wave
 from pathlib import Path
 
 import numpy as np
@@ -252,6 +252,13 @@ def menubar(a):
     import rumps
     from AppKit import NSApplication
 
+    def alert(title, msg):
+        """Modal alert brought to the front: a menu-bar-only app's alert opens behind other windows
+        otherwise, and the hidden modal freezes the icon and menu until it is dismissed."""
+        print(f"{title}: {msg}", file=sys.stderr, flush=True)
+        NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+        rumps.alert(title, msg)
+
     class App(rumps.App):
         def __init__(self):
             super().__init__("Aside", title="🎙", quit_button="Quit")
@@ -270,7 +277,7 @@ def menubar(a):
                 self.stop()
                 return
             if self.worker and self.worker.is_alive():
-                rumps.alert("Aside", "Still processing the previous meeting, try again in a moment.")
+                alert("Aside", "Still processing the previous meeting, try again in a moment.")
                 return
             title = self.ask_title()
             if title is None:
@@ -281,7 +288,7 @@ def menubar(a):
             try:
                 self.rec = Recorder(session, a.mic_only)
             except Exception as e:  # e.g. no mic permission
-                rumps.alert("Aside: could not start recording", str(e))
+                alert("Aside: could not start recording", str(e))
                 return
             self.rec_meta = (title, when)
             self.toggle.title = "Stop recording"
@@ -299,6 +306,9 @@ def menubar(a):
             rec.stop()
             self.toggle.title = "Start recording"
             self.status = "…"
+            self.title = "🎙 …"
+            if rec.error:  # mic was still recorded; say why system audio is missing
+                alert("Aside: system audio was not recorded", rec.error + "\n\nThe mic recording is being transcribed.")
             self.worker = threading.Thread(target=self.work, args=(rec.session, title, when))
             self.worker.start()
 
@@ -311,18 +321,14 @@ def menubar(a):
 
         def tick(self, _):
             if self.rec:
-                if self.rec.error:
-                    err = self.rec.error
-                    self.stop()
-                    rumps.alert("Aside: system audio failed", err)
-                    return
+                # system-audio failure: keep recording the mic, explain on Stop (no modal mid-meeting)
                 s = int(time.time() - self.rec.t0)
-                self.title = f"● {s // 60:02}:{s % 60:02}"
+                self.title = f"● {s // 60:02}:{s % 60:02}" + (" mic only" if self.rec.error else "")
                 return
             self.title = "🎙" + (f" {self.status}" if self.status else "")
             if self.error:
                 err, self.error = self.error, None
-                rumps.alert("Aside: processing failed", err + "\n\nAudio is kept; retry with --from.")
+                alert("Aside: processing failed", err + "\n\nAudio is kept; retry with --from.")
             self.last.set_callback(self.on_last if self.last_md else None)
 
         def on_last(self, _):
