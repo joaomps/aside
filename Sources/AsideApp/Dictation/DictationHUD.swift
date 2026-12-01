@@ -1,6 +1,6 @@
 import AppKit
 
-/// Wispr-style bottom-center pill: live waveform while listening, status text while
+/// Bottom-center pill: live waveform while listening, status text while
 /// transcribing, brief result flash. Never takes focus (same nonactivating panel recipe
 /// as the note bar; see NOTES-api.md).
 final class HUDPanel: NSPanel {

@@ -1,10 +1,10 @@
-# Flow dictation mode (Wispr Flow clone) — design + plan
+# Flow dictation mode — design + plan
 
-Goal: make Aside behave like Wispr Flow (wisprflow.ai): system-wide push-to-talk
+Goal: system-wide push-to-talk
 dictation that types polished text into any app. Fully on-device, reusing the existing
 capture + ASR stack. Meeting recorder stays as-is.
 
-## Wispr Flow behaviour being cloned
+## Target behaviour
 - Hold Fn (🌐) anywhere → speak → release → text appears at the cursor of the frontmost app.
 - Quick-tap Fn → hands-free mode (keeps listening; tap again to finish + insert).
 - AI cleanup: filler words removed, punctuation/casing (our ASR already punctuates).
@@ -32,7 +32,7 @@ Hotkey (FnKeyMonitor or KeyboardShortcuts `.dictate`) → DictationController
 - `AsideApp/Dictation/DictationController.swift` — state machine
   idle → listening(handsFree) → transcribing → idle. Owns its own MicCapturer, caches
   engine per pref, preloads Parakeet at launch, ignores captures < 0.4 s.
-- `AsideApp/Dictation/DictationHUD.swift` — Wispr-style pill (280×38, bottom
+- `AsideApp/Dictation/DictationHUD.swift` — pill (280×38, bottom
   center, same nonactivating panel recipe as the note bar): waveform bars from mic RMS,
   status text while transcribing/downloading, 1 s result flash. Lifts above the meeting
   bar when both are visible.
@@ -56,7 +56,7 @@ Hotkey (FnKeyMonitor or KeyboardShortcuts `.dictate`) → DictationController
 - Fn detection via NSEvent monitors (needs the same Accessibility grant the paste
   already requires) instead of Input Monitoring / event tap — simplest thing that works.
   User should set System Settings ▸ Keyboard ▸ "Press 🌐 key" to "Do Nothing".
-- No cloud LLM rewrite pass (Wispr's "AI edits") — formatter covers fillers/casing;
+- No cloud LLM rewrite pass (AI edits) — formatter covers fillers/casing;
   ASR engines already punctuate. Add an LLM pass later only if output reads poorly.
 - Meeting features untouched; dictation is additive.
 

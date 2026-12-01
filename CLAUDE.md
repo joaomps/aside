@@ -1,6 +1,6 @@
 # Aside — assistant working notes
 
-On-device Mac meeting transcriber (Trace-style, formerly TraceClone — first launch migrates `App Support/TraceClone` + `com.nox.traceclone` prefs via `LegacyMigration`): captures mic + system
+On-device Mac meeting transcriber (formerly TraceClone — first launch migrates `App Support/TraceClone` + `com.nox.traceclone` prefs via `LegacyMigration`): captures mic + system
 audio, transcribes + diarizes on-device (FluidAudio/Parakeet), markdown transcript with
 inline ⌘K key moments, bottom overlay bar + menu-bar session list. Non-sandboxed,
 Developer-ID/ad-hoc, personal use.
@@ -66,7 +66,7 @@ end-to-end via `SmokeTest transcribe <file> --whisper` (clean output after strip
 `<|…|>` special/timestamp tokens — more accurate than Parakeet). Parakeet stays the live-recap
 engine; diarization (FluidAudio) unchanged. **Deferred (Stage 8b):** host-time track alignment
 + key-moment origin (currently wall-clock; drift measured ~0.2 s over 380 s, so low priority).
-**Done — Stage 9 "Flow" dictation (Wispr Flow clone, verify pending):** hold Fn (🌐) anywhere →
+**Done — Stage 9 "Flow" dictation (verify pending):** hold Fn (🌐) anywhere →
 speak → release → cleaned text pasted at cursor (pasteboard snapshot/restore + synthetic ⌘V —
 needs **Accessibility**, prompted at launch); quick-tap Fn = hands-free, tap again to finish.
 `AsideApp/Dictation/` (DictationController, FnKeyMonitor = NSEvent flagsChanged keyCode 63,

@@ -1,7 +1,7 @@
 import AppKit
 import AsideCore
 
-/// The Wispr Flow loop: hold a key anywhere → speak → release → polished text lands at
+/// The dictation loop: hold a key anywhere → speak → release → polished text lands at
 /// the cursor of the frontmost app. Quick-tap = hands-free (tap again to finish).
 /// Owns its own MicCapturer + temp file; reuses the meeting engines via SpeechTranscriber.
 @MainActor

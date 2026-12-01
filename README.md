@@ -1,7 +1,7 @@
 # Aside
 
-**On-device voice OS for your Mac** — a [Wispr Flow](https://wisprflow.ai) clone plus a
-[Trace](https://traceapp.info)-style meeting transcriber, in one menu-bar app. Everything
+**On-device voice OS for your Mac** — push-to-talk dictation and a meeting transcriber,
+in one menu-bar app. Everything
 runs locally: no audio, text, or telemetry ever leaves the machine.
 
 - **Dictation (Flow mode)** — hold **Fn (🌐)** in *any* app → speak → release → cleaned-up
@@ -45,8 +45,8 @@ runs locally: no audio, text, or telemetry ever leaves the machine.
 **Build & run**
 
 ```bash
-git clone https://github.com/<you>/trace-clone.git
-cd trace-clone
+git clone https://github.com/joaomps/aside.git
+cd aside
 scripts/build-app.sh          # swift build + wraps build/Aside.app (ad-hoc signed)
 open build/Aside.app     # menu-bar waveform icon appears; no Dock icon
 ```
@@ -306,7 +306,7 @@ overflows all degrade to the unpolished text; dictation never fails because of t
 ## Project layout
 
 ```
-trace-clone/
+aside/
 ├── Package.swift                  # SPM: FluidAudio 0.15.3, WhisperKit 1.0, KeyboardShortcuts 3
 ├── Sources/
 │   ├── AsideCore/                 # library — no AppKit UI, reusable & testable
@@ -417,14 +417,14 @@ Roughly ordered by value-per-effort:
 1. **Streaming dictation** — feed the mic straight into the streaming Parakeet manager
    (`parakeetEou160ms`, already used by live recap) so transcription happens *while you
    speak*; on release only the last partial finalizes. Cuts insert latency to
-   near-zero. The biggest remaining UX gap vs real Wispr Flow.
+   near-zero. The biggest remaining UX gap.
 2. **Per-app tone profiles** — detect the frontmost app at insert time (already
    captured for history) and vary the polish prompt: casual for Messages/Slack, formal
    for Mail, imperative/technical for terminals & IDEs.
 3. **Voice command mode** — read the current selection via the Accessibility API, treat
    the dictation as an instruction ("make this shorter"), replace the selection with the
    LLM result. The FoundationModels plumbing already exists.
-4. **Auto-learning dictionary** — Wispr learns your proper nouns automatically. Scan
+4. **Auto-learning dictionary** — learn proper nouns automatically. Scan
    dictation history for repeatedly-corrected or unusual capitalized tokens and suggest
    dictionary rules.
 5. **Launch at login** — `SMAppService.mainApp.register()`, a few lines plus a prefs
@@ -433,16 +433,14 @@ Roughly ordered by value-per-effort:
    instead of wall clock (drift measured ~0.2 s / 380 s; low priority).
 7. **Calendar-aware session naming** — name sessions from the current EventKit event
    instead of "Session".
-8. **Whisper-quiet mode** — input gain boost + VAD tuning for near-silent dictation
-   (a headline Wispr feature).
+8. **Whisper-quiet mode** — input gain boost + VAD tuning for near-silent dictation.
 9. **History window** — a real searchable dictation-history window instead of the
    menu-bar list; per-entry re-insert and "copy as markdown".
 10. **Proper distribution** — Developer ID signing + notarization + Sparkle updates;
     removes the rebuild-kills-permissions problem for end users.
 11. **Context-biased ASR** — inject dictionary terms as decoding hints (Parakeet
     supports keyword boosting in newer FluidAudio releases) instead of post-hoc regex.
-12. **Cross-device** — Wispr ships iPhone/Android keyboards; a Mac-only clone could at
-    least add an iOS share-sheet companion via the same FluidAudio models.
+12. **Cross-device** — this is Mac-only; could at least add an iOS share-sheet companion via the same FluidAudio models.
 
 ---
 
@@ -451,11 +449,11 @@ Roughly ordered by value-per-effort:
 The repo is plain SPM — nothing machine-specific outside `~/Library`. To share on GitHub:
 
 ```bash
-cd trace-clone
+cd aside
 git init -b main
 git add .
 git commit -m "feat: on-device dictation and meeting transcription for macOS"
-gh repo create trace-clone --public --source=. --push
+gh repo create aside --public --source=. --push
 ```
 
 What stays out of git (see `.gitignore`): `.build/` (SPM artifacts), `build/` (the

@@ -38,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DebugLog.log("launch: Aside ready")
     }
 
-    // MARK: dictation (Wispr Flow mode)
+    // MARK: dictation (Flow mode)
 
     private func installDictation() {
         dictationHUD.liftAboveBar = { [weak self] in self?.coordinator.state != .idle }

@@ -2,7 +2,7 @@ import Foundation
 import FoundationModels
 import AsideCore
 
-/// Optional "AI polish" pass — the on-device equivalent of Wispr Flow's AI edits.
+/// Optional "AI polish" pass — on-device AI edits.
 /// Uses Apple's foundation model (macOS 26 / Apple Intelligence) to rewrite dictated
 /// speech into clean written prose. Any unavailability or failure falls back to the
 /// unpolished text, so dictation never breaks when the model can't run.

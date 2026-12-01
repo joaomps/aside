@@ -1,6 +1,6 @@
 import Foundation
 
-/// Post-ASR cleanup for dictation (the Wispr Flow "polish" step, minus the LLM):
+/// Post-ASR cleanup for dictation (the "polish" step, minus the LLM):
 /// strip filler words, tidy whitespace/punctuation, apply the user's personal
 /// dictionary, capitalize the first letter. Pure logic — covered by selfCheck().
 public enum DictationFormatter {
