@@ -162,7 +162,19 @@ def record(session: Path, mic_only: bool):
 
 
 def transcribe(session: Path, model_id: str) -> list[tuple[float, float, str, str]]:
+    import mlx.core as mx
+    import parakeet_mlx.parakeet as pk
     from parakeet_mlx import from_pretrained
+
+    def read_wav(path, sampling_rate, dtype=None):
+        # Our WAVs are already 16 kHz mono int16 (what parakeet's ffmpeg call produces), so read
+        # them directly: no ffmpeg needed on the machine.
+        with wave.open(str(path)) as w:
+            assert w.getframerate() == sampling_rate and w.getnchannels() == 1 and w.getsampwidth() == 2, path
+            pcm = np.frombuffer(w.readframes(w.getnframes()), np.int16)
+        return mx.array(pcm).astype(mx.float32) / 32768.0
+
+    pk.load_audio = read_wav  # Model.transcribe() looks up load_audio in this module
 
     offsets = json.loads((session / "offsets.json").read_text()) if (session / "offsets.json").exists() else {}
     model = None
