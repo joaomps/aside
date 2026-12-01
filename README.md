@@ -18,15 +18,16 @@ runs locally: no audio, text, or telemetry ever leaves the machine.
 
 1. [Quick install](#quick-install)
 2. [Using it](#using-it)
-3. [Architecture](#architecture)
-4. [How dictation works, in detail](#how-dictation-works-in-detail)
-5. [How meeting capture works, in detail](#how-meeting-capture-works-in-detail)
-6. [The text-cleanup pipeline](#the-text-cleanup-pipeline)
-7. [Project layout](#project-layout)
-8. [Engineering notes & war stories](#engineering-notes--war-stories)
-9. [Verification & debugging](#verification--debugging)
-10. [Future improvements](#future-improvements)
-11. [Publishing your own fork](#publishing-your-own-fork)
+3. [Without the app: Python recorder](#without-the-app-python-recorder)
+4. [Architecture](#architecture)
+5. [How dictation works, in detail](#how-dictation-works-in-detail)
+6. [How meeting capture works, in detail](#how-meeting-capture-works-in-detail)
+7. [The text-cleanup pipeline](#the-text-cleanup-pipeline)
+8. [Project layout](#project-layout)
+9. [Engineering notes & war stories](#engineering-notes--war-stories)
+10. [Verification & debugging](#verification--debugging)
+11. [Future improvements](#future-improvements)
+12. [Publishing your own fork](#publishing-your-own-fork)
 
 ---
 
@@ -88,6 +89,32 @@ First dictation/transcription downloads the speech models from HuggingFace
 Sessions land in `~/Library/Application Support/Aside/Sessions/<stamp>_<title>/`
 (`mic.caf`, `system.caf`, `transcript.md`, `meta.json`). Dictation history:
 `~/Library/Application Support/Aside/dictations.json`.
+
+---
+
+## Without the app: Python recorder
+
+When the app can't run, `scripts/aside-rec.py` does the meeting part from a terminal:
+it records mic + system audio, transcribes on-device, and writes the same markdown notes.
+Needs [uv](https://docs.astral.sh/uv/) (it installs the Python deps itself) and, for the
+summary, the `claude` CLI logged in.
+
+```bash
+uv run scripts/aside-rec.py "Weekly sync"   # Ctrl+C stops recording
+uv run scripts/aside-rec.py --mic-only      # no system audio (no Screen Recording permission)
+uv run scripts/aside-rec.py --multilingual  # Parakeet v3 (25 languages) instead of English-only v2
+uv run scripts/aside-rec.py --no-summary    # transcript only, nothing leaves the machine
+uv run scripts/aside-rec.py --from "$HOME/Documents/Aside/2026-12-01 1400 Weekly sync"  # re-process
+```
+
+- **Output:** one folder per meeting in `~/Documents/Aside/` with `mic.wav`, `system.wav` and
+  `transcript.md` (Summary, Decisions, Action Items, then the transcript). Audio is written as it
+  records, so a crash keeps it; `--from` re-runs transcription and summary.
+- **System audio** comes from ScreenCaptureKit, so your terminal app needs Screen Recording
+  permission (System Settings ▸ Privacy & Security).
+- **Speakers:** mic lines are "You", system-audio lines are "Them" (no per-person diarization).
+  Without headphones, mic lines that repeat what "Them" said at the same time are dropped.
+- **Summary** uses the same prompt and `claude -p` call as the app; `--model opus|sonnet|haiku`.
 
 ---
 
