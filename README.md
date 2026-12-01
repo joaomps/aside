@@ -101,12 +101,25 @@ summary, the `claude` CLI logged in.
 
 ```bash
 uv run scripts/aside-rec.py "Weekly sync"   # Ctrl+C stops recording
+uv run scripts/aside-rec.py --menubar       # 🎙 menu-bar icon: Start/Stop recording, Open last notes
 uv run scripts/aside-rec.py --mic-only      # no system audio (no Screen Recording permission)
 uv run scripts/aside-rec.py --multilingual  # Parakeet v3 (25 languages) instead of English-only v2
 uv run scripts/aside-rec.py --no-summary    # transcript only, nothing leaves the machine
 uv run scripts/aside-rec.py --from "$HOME/Documents/Aside/2026-12-01 1400 Weekly sync"  # re-process
 ```
 
+- **Menu-bar mode:** the icon shows `● 12:34` while recording, `🎙 …` while transcribing and
+  summarizing, and `🎙 ✓` when the notes are ready. It asks for a meeting title when you press Start.
+  A new recording can start once the previous one has finished processing.
+- **Only python3, no uv** (needs Python 3.10+, e.g. `brew install python`; macOS's own
+  `/usr/bin/python3` is 3.9 and too old):
+
+  ```bash
+  python3 -m venv ~/.aside-venv
+  ~/.aside-venv/bin/pip install numpy sounddevice parakeet-mlx rumps \
+      pyobjc-framework-ScreenCaptureKit pyobjc-framework-CoreMedia
+  ~/.aside-venv/bin/python scripts/aside-rec.py --menubar
+  ```
 - **Output:** one folder per meeting in `~/Documents/Aside/` with `mic.wav`, `system.wav` and
   `transcript.md` (Summary, Decisions, Action Items, then the transcript). Audio is written as it
   records, so a crash keeps it; `--from` re-runs transcription and summary.

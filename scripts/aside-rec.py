@@ -1,12 +1,13 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.12,<3.14"
+# requires-python = ">=3.12"
 # dependencies = [
 #   "numpy",
 #   "sounddevice",
 #   "parakeet-mlx",
 #   "pyobjc-framework-ScreenCaptureKit",
 #   "pyobjc-framework-CoreMedia",
+#   "rumps",
 # ]
 # ///
 """Aside, terminal edition: record mic + system audio, transcribe on-device, summarize with claude.
@@ -14,6 +15,7 @@
   uv run scripts/aside-rec.py "Weekly sync"     # Ctrl+C to stop recording
   uv run scripts/aside-rec.py --mic-only         # no Screen Recording permission needed
   uv run scripts/aside-rec.py --from DIR         # re-process a session folder (mic.wav/system.wav)
+  uv run scripts/aside-rec.py --menubar          # menu-bar icon with Start/Stop recording
 
 System audio uses ScreenCaptureKit: the terminal app needs Screen Recording permission
 (System Settings > Privacy & Security). Transcription runs locally (Parakeet v2 English, or v3 with --multilingual);
@@ -109,37 +111,54 @@ def _stop(*_):
     raise KeyboardInterrupt
 
 
+class Recorder:
+    """Mic + (optionally) system audio into session/mic.wav and session/system.wav.
+    Needs the main run loop running (CLI pumps it; the menu-bar app has one)."""
+
+    def __init__(self, session: Path, mic_only: bool):
+        import sounddevice as sd
+
+        self.session = session
+        self.mic = Track(session / "mic.wav")
+        self.system = None if mic_only else Track(session / "system.wav")
+        self.sys_state = start_system_audio(self.system) if self.system else {}
+        self.stream = sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
+                                     callback=lambda data, frames, t, status: self.mic.write(data[:, 0].copy()))
+        self.stream.start()
+        self.t0 = time.time()
+
+    @property
+    def error(self) -> str | None:
+        return self.sys_state.get("error")
+
+    def stop(self):
+        self.stream.stop(); self.stream.close(); self.mic.close()
+        if self.system:
+            if "stream" in self.sys_state:
+                self.sys_state["stream"].stopCaptureWithCompletionHandler_(None)
+            self.system.close()
+        # seconds each track started after the earlier one, so timestamps line up
+        starts = {k: t.first for k, t in (("mic", self.mic), ("system", self.system)) if t and t.first}
+        base = min(starts.values(), default=0)
+        (self.session / "offsets.json").write_text(json.dumps({k: v - base for k, v in starts.items()}))
+
+
 def record(session: Path, mic_only: bool):
-    import sounddevice as sd
     from Foundation import NSDate, NSRunLoop
 
-    mic = Track(session / "mic.wav")
-    system = None if mic_only else Track(session / "system.wav")
-    sys_state = start_system_audio(system) if system else {}
-    stream = sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
-                            callback=lambda data, frames, t, status: mic.write(data[:, 0].copy()))
-    stream.start()
+    rec = Recorder(session, mic_only)
     signal.signal(signal.SIGTERM, _stop)  # `kill` stops cleanly too, like Ctrl+C
     print(f"● recording {'mic' if mic_only else 'mic + system audio'} → {session}  (Ctrl+C to stop)")
-    t0 = time.time()
     try:
         while True:  # ScreenCaptureKit callbacks need the main run loop pumped
             NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.25))
-            if "error" in sys_state:
-                raise SystemExit(sys_state["error"])
-            print(f"\r  {dt.timedelta(seconds=int(time.time() - t0))}", end="", flush=True)
+            if rec.error:
+                raise SystemExit(rec.error)
+            print(f"\r  {dt.timedelta(seconds=int(time.time() - rec.t0))}", end="", flush=True)
     except KeyboardInterrupt:
         print("\n■ stopped")
     finally:
-        stream.stop(); stream.close(); mic.close()
-        if system:
-            if "stream" in sys_state:
-                sys_state["stream"].stopCaptureWithCompletionHandler_(None)
-            system.close()
-    # seconds each track started after the earlier one, so timestamps line up
-    starts = {k: t.first for k, t in (("mic", mic), ("system", system)) if t and t.first}
-    base = min(starts.values(), default=0)
-    (session / "offsets.json").write_text(json.dumps({k: v - base for k, v in starts.items()}))
+        rec.stop()
 
 
 def transcribe(session: Path, model_id: str) -> list[tuple[float, float, str, str]]:
@@ -207,6 +226,117 @@ def summarize(title: str, transcript: str, model: str) -> str:
             + "\n\n## Action Items\n\n" + ("\n".join(items) or "- None"))
 
 
+def process(session: Path, title: str, when: dt.datetime, a, say=print) -> Path:
+    """Transcribe a recorded session, write transcript.md, then add the claude summary."""
+    segs = transcribe(session, ASR_MULTILINGUAL if a.multilingual else ASR_ENGLISH)
+    if not segs:
+        raise SystemExit("nothing transcribed (silent recording?)")
+    transcript = render_transcript(segs)
+    md = session / "transcript.md"
+    header = f"# {title}\n\n_{when:%Y-%m-%d %H:%M}_\n\n"
+    md.write_text(header + "## Transcript\n\n" + transcript + "\n")  # saved before the claude call
+    say(f"✓ transcript → {md}")
+    if not a.no_summary:
+        say("… summarizing")
+        summary = summarize(f"{title} ({when:%Y-%m-%d})", transcript, a.model)
+        md.write_text(header + summary + "\n\n## Transcript\n\n" + transcript + "\n")
+        say(f"✓ summary → {md}")
+    return md
+
+
+def menubar(a):
+    """Menu-bar icon: Start/Stop recording; transcription + summary run in a worker thread."""
+    import subprocess as sp
+    import threading
+
+    import rumps
+    from AppKit import NSApplication
+
+    class App(rumps.App):
+        def __init__(self):
+            super().__init__("Aside", title="🎙", quit_button="Quit")
+            self.toggle = rumps.MenuItem("Start recording", callback=self.on_toggle)
+            self.last = rumps.MenuItem("Open last notes", callback=None)
+            self.menu = [self.toggle, None, self.last, rumps.MenuItem("Open notes folder", callback=self.on_folder), None]
+            self.rec = None
+            self.worker = None
+            self.status = None  # "…" / "✓" / "⚠", set by the worker thread, shown by tick() on the main thread
+            self.error = None
+            self.last_md = None
+            rumps.Timer(self.tick, 1).start()
+
+        def on_toggle(self, _):
+            if self.rec:
+                self.stop()
+                return
+            if self.worker and self.worker.is_alive():
+                rumps.alert("Aside", "Still processing the previous meeting, try again in a moment.")
+                return
+            title = self.ask_title()
+            if title is None:
+                return
+            when = dt.datetime.now()
+            session = a.out / f"{when:%Y-%m-%d %H%M} {title}"
+            session.mkdir(parents=True, exist_ok=True)
+            try:
+                self.rec = Recorder(session, a.mic_only)
+            except Exception as e:  # e.g. no mic permission
+                rumps.alert("Aside: could not start recording", str(e))
+                return
+            self.rec_meta = (title, when)
+            self.toggle.title = "Stop recording"
+
+        def ask_title(self):
+            w = rumps.Window("Meeting title", "Aside", default_text="Meeting", ok="Record", cancel="Cancel",
+                             dimensions=(260, 22))
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)  # bring the prompt to front
+            r = w.run()
+            return (r.text.strip() or "Meeting").replace("/", "-") if r.clicked else None
+
+        def stop(self):
+            rec, (title, when) = self.rec, self.rec_meta
+            self.rec = None
+            rec.stop()
+            self.toggle.title = "Start recording"
+            self.status = "…"
+            self.worker = threading.Thread(target=self.work, args=(rec.session, title, when))
+            self.worker.start()
+
+        def work(self, session, title, when):
+            try:
+                self.last_md = process(session, title, when, a, say=lambda m: None)
+                self.status = "✓"
+            except BaseException as e:  # SystemExit from summarize/transcribe: keep the app alive
+                self.error, self.status = str(e), "⚠"
+
+        def tick(self, _):
+            if self.rec:
+                if self.rec.error:
+                    err = self.rec.error
+                    self.stop()
+                    rumps.alert("Aside: system audio failed", err)
+                    return
+                s = int(time.time() - self.rec.t0)
+                self.title = f"● {s // 60:02}:{s % 60:02}"
+                return
+            self.title = "🎙" + (f" {self.status}" if self.status else "")
+            if self.error:
+                err, self.error = self.error, None
+                rumps.alert("Aside: processing failed", err + "\n\nAudio is kept; retry with --from.")
+            self.last.set_callback(self.on_last if self.last_md else None)
+
+        def on_last(self, _):
+            sp.run(["open", str(self.last_md)])
+            self.title, self.status = "🎙", None
+
+        def on_folder(self, _):
+            a.out.mkdir(parents=True, exist_ok=True)
+            sp.run(["open", str(a.out)])
+
+    NSApplication.sharedApplication().setActivationPolicy_(1)  # accessory: menu bar only, no Dock icon
+    App().run()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("title", nargs="?", default="Meeting")
@@ -216,30 +346,18 @@ def main():
     ap.add_argument("--model", default="opus", help="claude model: opus | sonnet | haiku (default opus)")
     ap.add_argument("--multilingual", action="store_true", help="Parakeet v3 (25 languages) instead of English-only v2")
     ap.add_argument("--from", dest="src", type=Path, help="re-process an existing session folder")
+    ap.add_argument("--menubar", action="store_true", help="run as a menu-bar icon with Start/Stop")
     a = ap.parse_args()
 
+    if a.menubar:
+        return menubar(a)
     now = dt.datetime.now()
     if a.src:
-        session = a.src
-    else:
-        session = a.out / f"{now:%Y-%m-%d %H%M} {a.title}"
-        session.mkdir(parents=True, exist_ok=True)
-        record(session, a.mic_only)
-
-    segs = transcribe(session, ASR_MULTILINGUAL if a.multilingual else ASR_ENGLISH)
-    if not segs:
-        raise SystemExit("nothing transcribed (silent recording?)")
-    title = a.title if not a.src else session.name
-    transcript = render_transcript(segs)
-    md = session / "transcript.md"
-    header = f"# {title}\n\n_{now:%Y-%m-%d %H:%M}_\n\n"
-    md.write_text(header + "## Transcript\n\n" + transcript + "\n")  # saved before the claude call
-    print(f"✓ transcript → {md}")
-    if a.no_summary:
-        return
-    summary = summarize(f"{title} ({now:%Y-%m-%d})", transcript, a.model)
-    md.write_text(header + summary + "\n\n## Transcript\n\n" + transcript + "\n")
-    print(f"✓ summary → {md}")
+        return process(a.src, a.src.name, now, a)
+    session = a.out / f"{now:%Y-%m-%d %H%M} {a.title}"
+    session.mkdir(parents=True, exist_ok=True)
+    record(session, a.mic_only)
+    process(session, a.title, now, a)
 
 
 if __name__ == "__main__":
