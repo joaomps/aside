@@ -13,12 +13,11 @@
 """Aside, terminal edition: record mic + system audio, transcribe on-device, summarize with claude.
 
   uv run scripts/aside-rec.py "Weekly sync"     # Ctrl+C to stop recording
-  uv run scripts/aside-rec.py --mic-only         # no Screen Recording permission needed
   uv run scripts/aside-rec.py --from DIR         # re-process a session folder (mic.wav/system.wav)
   uv run scripts/aside-rec.py --menubar          # menu-bar icon with Start/Stop recording
 
 System audio uses ScreenCaptureKit: the terminal app needs Screen Recording permission
-(System Settings > Privacy & Security). Transcription runs locally (Parakeet v2 English, or v3 with --multilingual);
+(System Settings > Privacy & Security). Transcription runs locally (Parakeet v2, English);
 only the summary step sends the transcript to Claude via your own `claude` CLI login.
 """
 import argparse, datetime as dt, difflib, json, signal, subprocess, sys, tempfile, time, wave
@@ -27,8 +26,28 @@ from pathlib import Path
 import numpy as np
 
 RATE = 16_000
-ASR_ENGLISH = "mlx-community/parakeet-tdt-0.6b-v2"  # English-only, best Parakeet WER on English
-ASR_MULTILINGUAL = "mlx-community/parakeet-tdt-0.6b-v3"  # 25 languages incl. Portuguese
+CONFIG = Path(__file__).resolve().with_name("aside-rec.json")  # next to this script; git-ignored
+DEFAULTS = {
+    "out": str(Path.home() / "Documents" / "Aside"),  # notes folder
+    "model": "opus",          # claude model for the summary: opus | sonnet | haiku
+    "no_summary": False,      # transcript only, no claude call
+}
+
+
+def load_config() -> dict:
+    try:
+        saved = json.loads(CONFIG.read_text())
+        return {k: saved.get(k, v) for k, v in DEFAULTS.items()}  # ignore unknown/old keys
+    except FileNotFoundError:
+        return dict(DEFAULTS)
+    except json.JSONDecodeError as e:
+        raise SystemExit(f"{CONFIG}: invalid JSON ({e}); fix or delete it")
+
+
+def save_config(a):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps({k: str(getattr(a, k)) if k == "out" else getattr(a, k) for k in DEFAULTS}, indent=2) + "\n")
+ASR_MODEL = "mlx-community/parakeet-tdt-0.6b-v2"  # English-only, best Parakeet WER on English
 
 # Same prompt + schema as the app's MeetingSummarizer, so both produce the same notes.
 SYSTEM_PROMPT = (
@@ -90,7 +109,7 @@ def start_system_audio(track: Track):
 
     def got_content(content, err):
         if err:
-            state["error"] = f"ScreenCaptureKit: {err} (grant your terminal Screen Recording permission, or use --mic-only)"
+            state["error"] = f"ScreenCaptureKit: {err} (grant your terminal Screen Recording permission)"
             return
         filt = SCK.SCContentFilter.alloc().initWithDisplay_excludingWindows_(content.displays()[0], [])
         cfg = SCK.SCStreamConfiguration.alloc().init()
@@ -115,13 +134,13 @@ class Recorder:
     """Mic + (optionally) system audio into session/mic.wav and session/system.wav.
     Needs the main run loop running (CLI pumps it; the menu-bar app has one)."""
 
-    def __init__(self, session: Path, mic_only: bool):
+    def __init__(self, session: Path):
         import sounddevice as sd
 
         self.session = session
         self.mic = Track(session / "mic.wav")
-        self.system = None if mic_only else Track(session / "system.wav")
-        self.sys_state = start_system_audio(self.system) if self.system else {}
+        self.system = Track(session / "system.wav")
+        self.sys_state = start_system_audio(self.system)
         self.stream = sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
                                      callback=lambda data, frames, t, status: self.mic.write(data[:, 0].copy()))
         self.stream.start()
@@ -143,12 +162,12 @@ class Recorder:
         (self.session / "offsets.json").write_text(json.dumps({k: v - base for k, v in starts.items()}))
 
 
-def record(session: Path, mic_only: bool):
+def record(session: Path):
     from Foundation import NSDate, NSRunLoop
 
-    rec = Recorder(session, mic_only)
+    rec = Recorder(session)
     signal.signal(signal.SIGTERM, _stop)  # `kill` stops cleanly too, like Ctrl+C
-    print(f"● recording {'mic' if mic_only else 'mic + system audio'} → {session}  (Ctrl+C to stop)")
+    print(f"● recording mic + system audio → {session}  (Ctrl+C to stop)")
     try:
         while True:  # ScreenCaptureKit callbacks need the main run loop pumped
             NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.25))
@@ -161,7 +180,7 @@ def record(session: Path, mic_only: bool):
         rec.stop()
 
 
-def transcribe(session: Path, model_id: str) -> list[tuple[float, float, str, str]]:
+def transcribe(session: Path, model_id: str, say=print) -> list[tuple[float, float, str, str]]:
     import mlx.core as mx
     import parakeet_mlx.parakeet as pk
     from parakeet_mlx import from_pretrained
@@ -187,8 +206,12 @@ def transcribe(session: Path, model_id: str) -> list[tuple[float, float, str, st
             seconds = w.getnframes() / RATE
         if seconds < 0.5:
             continue
-        print(f"… transcribing {name} ({seconds / 60:.1f} min)")
-        model = model or from_pretrained(model_id)
+        if model is None:
+            from huggingface_hub import try_to_load_from_cache
+            cached = isinstance(try_to_load_from_cache(model_id, "model.safetensors"), str)
+            say("… loading model" if cached else "… downloading model (first run, about 1-2 GB)")
+            model = from_pretrained(model_id)
+        say(f"… transcribing {name} ({seconds / 60:.1f} min)")
         result = model.transcribe(path, chunk_duration=120 if seconds > 150 else None)
         off = offsets.get(name, 0.0)
         segs += [(s.start + off, s.end + off, speaker, s.text.strip()) for s in result.sentences if s.text.strip()]
@@ -240,7 +263,7 @@ def summarize(title: str, transcript: str, model: str) -> str:
 
 def process(session: Path, title: str, when: dt.datetime, a, say=print) -> Path:
     """Transcribe a recorded session, write transcript.md, then add the claude summary."""
-    segs = transcribe(session, ASR_MULTILINGUAL if a.multilingual else ASR_ENGLISH)
+    segs = transcribe(session, ASR_MODEL, say)
     if not segs:
         raise SystemExit("nothing transcribed (silent recording?)")
     transcript = render_transcript(segs)
@@ -276,7 +299,8 @@ def menubar(a):
             super().__init__("Aside", title="🎙", quit_button="Quit")
             self.toggle = rumps.MenuItem("Start recording", callback=self.on_toggle)
             self.last = rumps.MenuItem("Open last notes", callback=None)
-            self.menu = [self.toggle, None, self.last, rumps.MenuItem("Open notes folder", callback=self.on_folder), None]
+            self.menu = [self.toggle, None, self.last, rumps.MenuItem("Open notes folder", callback=self.on_folder),
+                         self.settings_menu(), None]
             self.rec = None
             self.worker = None
             self.status = None  # "…" / "✓" / "⚠", set by the worker thread, shown by tick() on the main thread
@@ -298,7 +322,7 @@ def menubar(a):
             session = a.out / f"{when:%Y-%m-%d %H%M} {title}"
             session.mkdir(parents=True, exist_ok=True)
             try:
-                self.rec = Recorder(session, a.mic_only)
+                self.rec = Recorder(session)
             except Exception as e:  # e.g. no mic permission
                 alert("Aside: could not start recording", str(e))
                 return
@@ -326,10 +350,61 @@ def menubar(a):
 
         def work(self, session, title, when):
             try:
-                self.last_md = process(session, title, when, a, say=lambda m: None)
+                self.last_md = process(session, title, when, a, say=self.step)
                 self.status = "✓"
             except BaseException as e:  # SystemExit from summarize/transcribe: keep the app alive
                 self.error, self.status = str(e), "⚠"
+
+        def step(self, msg):
+            """process() progress ("… transcribing mic (3.0 min)") → short icon text."""
+            if msg.startswith("…"):
+                text = msg.lstrip("… ").split(" (")[0]
+                self.status = "⬇ model" if text == "downloading model" else text
+
+        # Settings: each change applies to the next recording and is saved to CONFIG.
+        def settings_menu(self):
+            menu = rumps.MenuItem("Settings")
+            self.model_items = {m: rumps.MenuItem(f"Claude {m}", callback=self.on_model) for m in ("opus", "sonnet", "haiku")}
+            self.summary_item = rumps.MenuItem("Summarize with Claude", callback=self.on_summary)
+            self.folder_item = rumps.MenuItem("", callback=self.on_choose_folder)
+            for item in (*self.model_items.values(), None, self.summary_item, None, self.folder_item,
+                         rumps.MenuItem("Edit settings file", callback=self.on_edit_config)):
+                menu.add(item if item is not None else rumps.separator)
+            self.sync_settings()
+            return menu
+
+        def sync_settings(self):
+            for m, item in self.model_items.items():
+                item.state = int(a.model == m)
+            self.summary_item.state = int(not a.no_summary)
+            self.folder_item.title = f"Notes folder: {str(a.out).replace(str(Path.home()), '~')}…"
+
+        def changed(self):
+            self.sync_settings()
+            save_config(a)
+
+        def on_model(self, item):
+            a.model = item.title.split()[-1]
+            self.changed()
+
+        def on_summary(self, _):
+            a.no_summary = not a.no_summary
+            self.changed()
+
+        def on_choose_folder(self, _):
+            from AppKit import NSOpenPanel
+            panel = NSOpenPanel.openPanel()
+            panel.setCanChooseDirectories_(True); panel.setCanChooseFiles_(False); panel.setCanCreateDirectories_(True)
+            panel.setPrompt_("Use this folder")
+            NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+            if panel.runModal() == 1:  # NSModalResponseOK
+                a.out = Path(panel.URL().path())
+                self.changed()
+
+        def on_edit_config(self, _):
+            save_config(a)  # make sure the file exists
+            sp.run(["open", "-t", str(CONFIG)])
+            alert("Aside", "Restart the menu-bar app after editing the file by hand.")
 
         def tick(self, _):
             if self.rec:
@@ -356,16 +431,19 @@ def menubar(a):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                 epilog=f"Defaults come from {CONFIG} (the menu-bar Settings menu writes it); flags override it.")
     ap.add_argument("title", nargs="?", default="Meeting")
-    ap.add_argument("--out", type=Path, default=Path.home() / "Documents" / "Aside", help="sessions folder (default ~/Documents/Aside)")
-    ap.add_argument("--mic-only", action="store_true", help="skip system audio")
-    ap.add_argument("--no-summary", action="store_true", help="transcript only, no claude call")
-    ap.add_argument("--model", default="opus", help="claude model: opus | sonnet | haiku (default opus)")
-    ap.add_argument("--multilingual", action="store_true", help="Parakeet v3 (25 languages) instead of English-only v2")
+    ap.add_argument("--out", type=Path, default=None, help="notes folder (default ~/Documents/Aside)")
+    ap.add_argument("--no-summary", action="store_true", default=None, help="transcript only, no claude call")
+    ap.add_argument("--model", default=None, help="claude model: opus | sonnet | haiku (default opus)")
     ap.add_argument("--from", dest="src", type=Path, help="re-process an existing session folder")
     ap.add_argument("--menubar", action="store_true", help="run as a menu-bar icon with Start/Stop")
     a = ap.parse_args()
+    for k, v in load_config().items():
+        if getattr(a, k) is None:
+            setattr(a, k, v)
+    a.out = Path(a.out).expanduser()
 
     if a.menubar:
         return menubar(a)
@@ -374,7 +452,7 @@ def main():
         return process(a.src, a.src.name, now, a)
     session = a.out / f"{now:%Y-%m-%d %H%M} {a.title}"
     session.mkdir(parents=True, exist_ok=True)
-    record(session, a.mic_only)
+    record(session)
     process(session, a.title, now, a)
 
 

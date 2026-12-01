@@ -102,14 +102,17 @@ summary, the `claude` CLI logged in.
 ```bash
 uv run scripts/aside-rec.py "Weekly sync"   # Ctrl+C stops recording
 uv run scripts/aside-rec.py --menubar       # 🎙 menu-bar icon: Start/Stop recording, Open last notes
-uv run scripts/aside-rec.py --mic-only      # no system audio (no Screen Recording permission)
-uv run scripts/aside-rec.py --multilingual  # Parakeet v3 (25 languages) instead of English-only v2
 uv run scripts/aside-rec.py --no-summary    # transcript only, nothing leaves the machine
 uv run scripts/aside-rec.py --from "$HOME/Documents/Aside/2026-12-01 1400 Weekly sync"  # re-process
 ```
 
-- **Menu-bar mode:** the icon shows `● 12:34` while recording, `🎙 …` while transcribing and
-  summarizing, and `🎙 ✓` when the notes are ready. It asks for a meeting title when you press Start.
+- **Menu-bar mode:** the icon shows `● 12:34` while recording (`mic only` if system audio failed),
+  then the current step (`⬇ model` on first run, `transcribing mic`, `summarizing`) and `🎙 ✓` when
+  the notes are ready. It asks for a meeting title when you press Start.
+- **Settings:** the menu-bar **Settings** submenu picks the Claude model, the notes folder
+  and summary on/off. Choices are saved to `scripts/aside-rec.json` (next to the script,
+  git-ignored) and used by the command line too; flags override them. To start from the sample:
+  `cp scripts/aside-rec.example.json scripts/aside-rec.json`.
   A new recording can start once the previous one has finished processing.
 - **Only python3, no uv** (needs Python 3.10+, e.g. `brew install python`; macOS's own
   `/usr/bin/python3` is 3.9 and too old):
