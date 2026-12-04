@@ -89,22 +89,37 @@ class Track:
         self.w.close()
 
 
+_OUTPUT_CLS = None
+
+
+def _output_class():
+    """ObjC classes can be registered only once per process, so build it on first use and reuse."""
+    global _OUTPUT_CLS
+    if _OUTPUT_CLS is None:
+        import objc
+        import CoreMedia as CM
+        import ScreenCaptureKit as SCK
+        from Foundation import NSObject
+
+        class Output(NSObject, protocols=[objc.protocolNamed("SCStreamOutput")]):
+            def stream_didOutputSampleBuffer_ofType_(self, stream, sbuf, kind):
+                if kind != SCK.SCStreamOutputTypeAudio:
+                    return
+                block = CM.CMSampleBufferGetDataBuffer(sbuf)
+                status, data = CM.CMBlockBufferCopyDataBytes(block, 0, CM.CMBlockBufferGetDataLength(block), None)
+                if status == 0:
+                    self.track.write(np.frombuffer(bytes(data), dtype=np.float32))
+
+        _OUTPUT_CLS = Output
+    return _OUTPUT_CLS
+
+
 def start_system_audio(track: Track):
     """ScreenCaptureKit audio-only stream (video throttled to 2x2 px @ 1 fps). Returns the stream."""
-    import objc
     import CoreMedia as CM
     import ScreenCaptureKit as SCK
-    from Foundation import NSObject
 
-    class Output(NSObject, protocols=[objc.protocolNamed("SCStreamOutput")]):
-        def stream_didOutputSampleBuffer_ofType_(self, stream, sbuf, kind):
-            if kind != SCK.SCStreamOutputTypeAudio:
-                return
-            block = CM.CMSampleBufferGetDataBuffer(sbuf)
-            status, data = CM.CMBlockBufferCopyDataBytes(block, 0, CM.CMBlockBufferGetDataLength(block), None)
-            if status == 0:
-                track.write(np.frombuffer(bytes(data), dtype=np.float32))
-
+    Output = _output_class()
     state: dict = {}
 
     def got_content(content, err):
@@ -118,6 +133,7 @@ def start_system_audio(track: Track):
         cfg.setWidth_(2); cfg.setHeight_(2); cfg.setMinimumFrameInterval_(CM.CMTimeMake(1, 1))
         stream = SCK.SCStream.alloc().initWithFilter_configuration_delegate_(filt, cfg, None)
         out = Output.alloc().init()
+        out.track = track
         stream.addStreamOutput_type_sampleHandlerQueue_error_(out, SCK.SCStreamOutputTypeAudio, None, None)
         stream.startCaptureWithCompletionHandler_(lambda e: e and state.__setitem__("error", f"ScreenCaptureKit start: {e}"))
         state["stream"], state["output"] = stream, out  # keep both alive
