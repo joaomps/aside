@@ -20,7 +20,7 @@ System audio uses ScreenCaptureKit: the terminal app needs Screen Recording perm
 (System Settings > Privacy & Security). Transcription runs locally (Parakeet v2, English);
 only the summary step sends the transcript to Claude via your own `claude` CLI login.
 """
-import argparse, datetime as dt, difflib, json, signal, subprocess, sys, tempfile, time, wave
+import argparse, datetime as dt, difflib, json, signal, subprocess, sys, tempfile, threading, time, wave
 from pathlib import Path
 
 import numpy as np
@@ -79,14 +79,22 @@ class Track:
         self.w = wave.open(str(path), "wb")
         self.w.setnchannels(1); self.w.setsampwidth(2); self.w.setframerate(RATE)
         self.first: float | None = None  # wall time of the first sample, to align the two tracks
+        self.lock = threading.Lock()  # audio callbacks can still fire while stop() closes the file
+        self.closed = False
 
     def write(self, samples: np.ndarray):
-        if self.first is None:
-            self.first = time.time()
-        self.w.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+        with self.lock:
+            if self.closed:
+                return
+            if self.first is None:
+                self.first = time.time()
+            self.w.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
 
     def close(self):
-        self.w.close()
+        with self.lock:
+            if not self.closed:
+                self.closed = True
+                self.w.close()
 
 
 _OUTPUT_CLS = None
@@ -167,11 +175,16 @@ class Recorder:
         return self.sys_state.get("error")
 
     def stop(self):
-        self.stream.stop(); self.stream.close(); self.mic.close()
-        if self.system:
+        def halt():
             if "stream" in self.sys_state:
                 self.sys_state["stream"].stopCaptureWithCompletionHandler_(None)
-            self.system.close()
+            self.stream.stop(); self.stream.close()
+
+        # After an audio device change, stopping the streams can hang forever: give up after 3 s
+        # and close the files anyway, so the recording is kept and gets transcribed.
+        t = threading.Thread(target=halt, daemon=True)
+        t.start(); t.join(3)
+        self.mic.close(); self.system.close()
         # seconds each track started after the earlier one, so timestamps line up
         starts = {k: t.first for k, t in (("mic", self.mic), ("system", self.system)) if t and t.first}
         base = min(starts.values(), default=0)
