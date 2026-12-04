@@ -79,6 +79,8 @@ class Track:
         self.w = wave.open(str(path), "wb")
         self.w.setnchannels(1); self.w.setsampwidth(2); self.w.setframerate(RATE)
         self.first: float | None = None  # wall time of the first sample, to align the two tracks
+        self.last: float | None = None  # wall time of the latest audio, to notice a dead device
+        self.frames = 0
         self.lock = threading.Lock()  # audio callbacks can still fire while stop() closes the file
         self.closed = False
 
@@ -89,6 +91,19 @@ class Track:
             if self.first is None:
                 self.first = time.time()
             self.w.writeframes((np.clip(samples, -1, 1) * 32767).astype("<i2").tobytes())
+            self.frames += len(samples)
+            self.last = time.time()
+
+    def pad(self):
+        """Fill the gap left by a device switch with silence, so later timestamps stay right."""
+        with self.lock:
+            if self.closed or self.first is None:
+                return
+            missing = int((time.time() - self.first) * RATE) - self.frames
+            if missing > 0:
+                self.w.writeframes(bytes(2 * missing))
+                self.frames += missing
+            self.last = time.time()
 
     def close(self):
         with self.lock:
@@ -161,20 +176,62 @@ class Recorder:
     def __init__(self, session: Path):
         import sounddevice as sd
 
+        self.sd = sd
         self.session = session
         self.mic = Track(session / "mic.wav")
         self.system = Track(session / "system.wav")
         self.sys_state = start_system_audio(self.system)
-        self.stream = sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
-                                     callback=lambda data, frames, t, status: self.mic.write(data[:, 0].copy()))
-        self.stream.start()
+        self.start_mic()
         self.t0 = time.time()
+        self.stopped = False
+        self.restarts: dict[str, threading.Thread] = {}
+
+    def start_mic(self):
+        self.stream = self.sd.InputStream(samplerate=RATE, channels=1, dtype="float32",
+                                          callback=lambda data, frames, t, status: self.mic.write(data[:, 0].copy()))
+        self.stream.start()
+
+    def restart_mic(self):
+        old = self.stream
+        try:
+            old.abort(); old.close()
+        except Exception:
+            pass
+        self.sd._terminate(); self.sd._initialize()  # re-read devices so the new default input is used
+        self.mic.pad()
+        self.start_mic()
+
+    def restart_system(self):
+        if "stream" in self.sys_state:
+            self.sys_state["stream"].stopCaptureWithCompletionHandler_(None)
+        self.system.pad()
+        self.sys_state = start_system_audio(self.system)
+
+    def check(self):
+        """Call about once a second. Both streams deliver audio nonstop (silence included), so a
+        track with nothing for 2 s lost its device (e.g. AirPods connected): restart it on the
+        new default device, in a thread because PortAudio/ScreenCaptureKit calls can hang."""
+        now = time.time()
+        if self.stopped or now - self.t0 < 3:
+            return
+        tracks = [("mic", self.mic, self.restart_mic)]
+        if not self.error:  # no permission: nothing will ever arrive, so don't retry forever
+            tracks.append(("system", self.system, self.restart_system))
+        for name, track, restart in tracks:
+            busy = self.restarts.get(name)
+            if now - (track.last or self.t0) > 2 and not (busy and busy.is_alive()):
+                print(f"{name} audio stopped (device change?), restarting", file=sys.stderr, flush=True)
+                track.last = now  # give the new stream time to deliver
+                self.restarts[name] = threading.Thread(target=restart, daemon=True)
+                self.restarts[name].start()
 
     @property
     def error(self) -> str | None:
         return self.sys_state.get("error")
 
     def stop(self):
+        self.stopped = True
+
         def halt():
             if "stream" in self.sys_state:
                 self.sys_state["stream"].stopCaptureWithCompletionHandler_(None)
@@ -202,6 +259,7 @@ def record(session: Path):
             NSRunLoop.currentRunLoop().runUntilDate_(NSDate.dateWithTimeIntervalSinceNow_(0.25))
             if rec.error:
                 raise SystemExit(rec.error)
+            rec.check()
             print(f"\r  {dt.timedelta(seconds=int(time.time() - rec.t0))}", end="", flush=True)
     except KeyboardInterrupt:
         print("\n■ stopped")
@@ -437,6 +495,7 @@ def menubar(a):
 
         def tick(self, _):
             if self.rec:
+                self.rec.check()
                 # system-audio failure: keep recording the mic, explain on Stop (no modal mid-meeting)
                 s = int(time.time() - self.rec.t0)
                 self.title = f"● {s // 60:02}:{s % 60:02}" + (" mic only" if self.rec.error else "")
